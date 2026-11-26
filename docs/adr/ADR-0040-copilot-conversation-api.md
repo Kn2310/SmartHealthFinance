@@ -139,6 +139,11 @@ cada uma até 500) passam a ser validadas logo depois da membership, antes da id
 limit: uma pergunta inválida dá 400 sem gastar token do balde, mesmo sem consentimento. Um filtro limita o corpo das
 rotas do Copilot a 16 KB (400 `VALIDATION_FAILED`, `TOO_LARGE`). Não membro continua com 404 antes de tudo (ADR-0003).
 
+**Adendo (2026-11-26, ADR-0046 §8, aprovado pelo usuário):** depois da idempotência e antes do consentimento entra o
+entitlement `COPILOT`. Sem ele → `403 ENTITLEMENT_REQUIRED` (`details`: `entitlement=COPILOT`, `requiredPlan=PLUS`).
+Falha na leitura do plano → `503 COPILOT_UNAVAILABLE`. O 403 libera a chave de idempotência (§5). O
+`429 COPILOT_QUOTA_EXCEEDED` ganha os `details` `window` (`DAY`/`MONTH`/`TOKENS`) e `plan`. Mudanças aditivas.
+
 ### 5. Idempotência
 
 - `Idempotency-Key` obrigatório no `POST /questions` (mesmo formato aceito no Cards, ADR-0026).
@@ -186,6 +191,9 @@ rotas do Copilot a 16 KB (400 `VALIDATION_FAILED`, `TOO_LARGE`). Não membro con
   `{ "month": {"used", "limit", "resetsAt"}, "day": {"used", "limit", "resetsAt"}, "dataScope": {"from": "YYYY-MM",
   "to": "YYYY-MM"} | null, "provisional": true }`. Os valores vêm do ledger com a mesma regra da quota (ADR-0039 §10).
   Exige só membership: não envia nada ao modelo. `provisional` marca a quota provisória até o M12.
+  - **Adendo (2026-11-26, ADR-0046 §8, aprovado pelo usuário):** ganha `plan` (`FREE`/`PLUS`/`PRO`). Os limites vêm
+    do plano, e no Free são 0, com o uso já registrado. `provisional` passa a vir do catálogo: verdadeiro enquanto os
+    limites não forem calibrados. Mudança aditiva.
 - `FeedbackRequest`: `{ "rating": "HELPFUL | NOT_HELPFUL", "reason": "WRONG_NUMBERS | DID_NOT_ANSWER | CONFUSING |
   OTHER" | null }`. Sem texto livre.
   - Tabela `copilot_feedback`: `request_id`, Workspace, pessoa, avaliação, motivo, intenção, versões, datas e

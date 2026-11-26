@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (2026-11-26). Texto aprovado pelo usuário em 2026-11-26, incluindo a flag de transição (§12), a expiração pela data com
-job horário (§2, §7), os dispensados sem corte (§9) e o catálogo em JSON com `GET /plans` autenticado (§3, §5).
+Accepted (2026-11-26). Texto aprovado pelo usuário em 2026-11-26, incluindo a flag de
+transição (§12), a expiração pela data com job horário (§2, §7), os dispensados sem corte (§9) e o catálogo em JSON com `GET /plans` autenticado (§3, §5).
 
 ## Context
 
