@@ -5,6 +5,7 @@ import com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.insights.application.exception.InsightNotFoundException;
 import com.smarthealthfinance.insights.application.port.InsightStore;
+import com.smarthealthfinance.insights.application.service.InsightVisibility;
 import com.smarthealthfinance.insights.domain.enums.InsightFeedback;
 import com.smarthealthfinance.insights.domain.model.Insight;
 import com.smarthealthfinance.shared.domain.InvalidValueException;
@@ -20,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Ações do usuário sobre um insight (ADR-0023 §3): visto, dispensar e feedback. Idempotentes pelo estado (repetir não
  * muda nada). Bloqueiam o Workspace como a geração (ADR-0022 §3), para uma geração concorrente nunca sobrescrever o
- * estado do usuário com uma leitura velha. Não disparam nova geração.
+ * estado do usuário com uma leitura velha. Não disparam nova geração. Num insight ativo oculto pelo plano do
+ * Workspace, qualquer ação é {@code 403 ENTITLEMENT_REQUIRED} (ADR-0046 §9).
  */
 @Service
 public class InsightActions {
@@ -30,13 +32,15 @@ public class InsightActions {
     private final CurrentUserService currentUser;
     private final WorkspaceAccessGuard accessGuard;
     private final InsightStore store;
+    private final InsightVisibility visibility;
     private final Clock clock;
 
     public InsightActions(CurrentUserService currentUser, WorkspaceAccessGuard accessGuard, InsightStore store,
-                          Clock clock) {
+                          InsightVisibility visibility, Clock clock) {
         this.currentUser = currentUser;
         this.accessGuard = accessGuard;
         this.store = store;
+        this.visibility = visibility;
         this.clock = clock;
     }
 
@@ -66,6 +70,7 @@ public class InsightActions {
     private Insight apply(WorkspaceId id, UUID insightId, String action, UnaryOperator<Insight> change) {
         store.lock(id);
         Insight current = store.findById(id, insightId).orElseThrow(InsightNotFoundException::new);
+        visibility.requireVisible(id, current);
         Insight updated = change.apply(current);
         if (!updated.equals(current)) {
             store.save(List.of(updated));

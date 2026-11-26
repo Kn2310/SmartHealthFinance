@@ -114,6 +114,9 @@ public class InsightsController {
     @Operation(operationId = "insightDetail",
             summary = "Detalhe em qualquer estado: resumo, evidências, explicação, limitações, fontes, ações e relacionados")
     @ApiResponse(responseCode = "200", description = "Detalhe do insight")
+    @ApiResponse(responseCode = "403",
+            description = "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = NOT_FOUND,
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     public InsightDetailResponse detail(@PathVariable UUID workspaceId, @PathVariable UUID insightId) {
@@ -123,6 +126,9 @@ public class InsightsController {
     @PostMapping("/{insightId}/seen")
     @Operation(operationId = "markInsightSeen", summary = "Marca como visto (idempotente)")
     @ApiResponse(responseCode = "200", description = "Insight atualizado")
+    @ApiResponse(responseCode = "403",
+            description = "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = NOT_FOUND,
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     public InsightItemDto seen(@PathVariable UUID workspaceId, @PathVariable UUID insightId) {
@@ -133,6 +139,9 @@ public class InsightsController {
     @Operation(operationId = "dismissInsight",
             summary = "Dispensa um insight ativo (idempotente); dispensado nunca volta, em nenhuma versão")
     @ApiResponse(responseCode = "200", description = "Insight dispensado")
+    @ApiResponse(responseCode = "403",
+            description = "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = NOT_FOUND,
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409", description = "INSIGHT_NOT_ACTIVE (resolvido ou expirado)",
@@ -146,6 +155,9 @@ public class InsightsController {
             summary = "Define (USEFUL, NOT_USEFUL) ou remove (null) o feedback; vale o último")
     @ApiResponse(responseCode = "200", description = "Insight atualizado")
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (value INVALID)",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "403",
+            description = "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = NOT_FOUND,
             content = @Content(schema = @Schema(implementation = ApiError.class)))
