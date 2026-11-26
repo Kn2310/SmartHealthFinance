@@ -115,8 +115,7 @@ class CopilotPipelineTest {
     private CopilotPipeline pipeline(List<FinancialTool> tools) {
         AiUsageRecorder recorder = new AiUsageRecorder(ledger, PricingTable.of("pricing-test", List.of()), clock,
                 meters);
-        CopilotLimits limits = new CopilotLimits(true, ZoneId.of("America/Sao_Paulo"), 10, 100, 1_000_000, 3,
-                Duration.ofSeconds(20));
+        CopilotLimits limits = new CopilotLimits(true, ZoneId.of("America/Sao_Paulo"));
         return new CopilotPipeline(catalog(), contexts, gateway, recorder, new JacksonCopilotCodec(JsonMapper.builder().build()),
                 new FakePrompts(), tools, PipelineSettings.DEFAULT, limits, clock, meters);
     }

@@ -41,6 +41,11 @@ import com.smarthealthfinance.identity.application.service.CurrentUserService;
 import com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard;
 import com.smarthealthfinance.identity.domain.model.User;
 import com.smarthealthfinance.identity.domain.model.Workspace;
+import com.smarthealthfinance.monetization.domain.enums.Plan;
+import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
+import com.smarthealthfinance.monetization.domain.valueobject.CopilotAllowance;
+import com.smarthealthfinance.monetization.domain.valueobject.Entitlements;
+import com.smarthealthfinance.monetization.domain.valueobject.InsightsAllowance;
 import com.smarthealthfinance.shared.domain.InvalidValueException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -94,13 +99,15 @@ public final class GoldenHarness {
 
         InMemoryAiUsageLedger ledger = new InMemoryAiUsageLedger();
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        CopilotLimits limits = new CopilotLimits(true, ZONE, 100_000, 100_000, 1_000_000_000L, 3,
-                Duration.ofSeconds(20));
+        CopilotLimits limits = new CopilotLimits(true, ZONE);
+        // Plano sem teto prático: o golden set mede a qualidade das respostas, não as quotas.
+        Entitlements plan = new Entitlements(Plan.PRO, SubscriptionStatus.ACTIVE, "plans-v1", true,
+                new CopilotAllowance(100_000, 100_000, 1_000_000_000L, 3), InsightsAllowance.unlimited(), false);
         EntryContextResolver contexts = contexts(golden.fixtures().entry());
         CurrentUserService current = new CurrentUserService(
                 () -> new AuthenticatedIdentity(ana.externalIdentity(), ana.email().value(), null, null), users);
         CopilotAdmission admission = new CopilotAdmission(current, new WorkspaceAccessGuard(workspaces),
-                (ws, user, purpose) -> true, contexts, (ws, user, capacity, refill) -> RateLimiter.Decision.allowed(),
+                ws -> plan, (ws, user, purpose) -> true, contexts, (ws, user, capacity, refill) -> RateLimiter.Decision.allowed(),
                 new QuotaUsage(ledger, limits, clock), limits, meters);
         CopilotPipeline pipeline = new CopilotPipeline(catalog(golden.fixtures().catalog()), contexts, gateway,
                 new AiUsageRecorder(ledger, pricing, clock, meters),

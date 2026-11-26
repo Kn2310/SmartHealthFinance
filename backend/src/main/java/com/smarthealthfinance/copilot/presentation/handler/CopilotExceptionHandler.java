@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Erros da API do Copilot (ADR-0040 §4) no contrato {@link ApiError}; nunca expõe pergunta, resposta ou valor. */
@@ -51,8 +52,15 @@ public class CopilotExceptionHandler {
     ResponseEntity<QuotaExceededError> quotaExceeded(CopilotQuotaExceededException e) {
         ErrorCode code = ErrorCode.COPILOT_QUOTA_EXCEEDED;
         ApiError base = ApiErrors.of(code);
+        List<ApiError.Detail> details = new ArrayList<>(base.details());
+        if (e.window() != null) {
+            details.add(new ApiError.Detail("window", e.window().name(), "Limite que esgotou."));
+        }
+        if (e.plan() != null) {
+            details.add(new ApiError.Detail("plan", e.plan(), "Plano do Workspace."));
+        }
         return ResponseEntity.status(code.status())
-                .body(new QuotaExceededError(base.code(), base.message(), base.details(), base.traceId(),
+                .body(new QuotaExceededError(base.code(), base.message(), details, base.traceId(),
                         e.resetsAt()));
     }
 

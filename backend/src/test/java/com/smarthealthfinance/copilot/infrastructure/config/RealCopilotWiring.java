@@ -53,7 +53,7 @@ public final class RealCopilotWiring {
         CopilotProperties properties = new CopilotProperties(true, "anthropic", configured.zone(), configured.models(),
                 new CopilotProperties.Anthropic(key, anthropic.baseUrl(), anthropic.intentTimeout(),
                         anthropic.answerTimeout(), anthropic.allowCustomBaseUrl()),
-                configured.simulated(), configured.resilience(), configured.limits(), configured.pricing());
+                configured.simulated(), configured.resilience(), configured.pricing());
         CopilotConfiguration configuration = new CopilotConfiguration();
         AiProvider provider = configuration.copilotAiProvider(properties, JsonMapper.builder().build());
         return new Wiring(configuration.copilotPricingTable(properties), properties.models().intent(),

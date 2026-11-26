@@ -90,13 +90,10 @@ class CopilotConfigurationTest {
     }
 
     @Test
-    void provisionalLimitsAreTheApprovedOnes() {
+    void onlyTheSwitchAndTheBusinessZoneRemainInTheConfiguration() {
         var limits = configuration.copilotLimits(bind(Map.of()));
 
-        assertThat(limits.dailyQuestions()).isEqualTo(10);
-        assertThat(limits.monthlyQuestions()).isEqualTo(100);
-        assertThat(limits.monthlyInputTokens()).isEqualTo(1_000_000);
-        assertThat(limits.bucketCapacity()).isEqualTo(3);
-        assertThat(limits.refillInterval()).hasSeconds(20);
+        assertThat(limits.enabled()).isTrue();
+        assertThat(limits.zone().getId()).isEqualTo("America/Sao_Paulo");
     }
 }

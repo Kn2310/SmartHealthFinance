@@ -7,6 +7,7 @@ package com.smarthealthfinance.copilot.domain.enums;
 public enum ResultCode {
     OK,
     SAFE_MODE,
+    ENTITLEMENT_REQUIRED,
     CONSENT_REQUIRED,
     RATE_LIMITED,
     QUOTA_EXCEEDED,

@@ -67,7 +67,8 @@ public class CopilotController {
             + "acima de 3 ou longas, conversationId com previousQuestions, contexto mal formado, Idempotency-Key "
             + "ausente ou inválida) ou MALFORMED_REQUEST",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "403", description = "COPILOT_CONSENT_REQUIRED (sem COPILOT_DATA_USE ativo)",
+    @ApiResponse(responseCode = "403", description = "ENTITLEMENT_REQUIRED (o plano não inclui o Copilot; "
+            + "entitlement=COPILOT, requiredPlan=PLUS) ou COPILOT_CONSENT_REQUIRED (sem COPILOT_DATA_USE ativo)",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "WORKSPACE_NOT_FOUND, COPILOT_CONTEXT_NOT_FOUND (alvo fora do "
             + "Workspace) ou COPILOT_CONVERSATION_NOT_FOUND",
@@ -78,7 +79,7 @@ public class CopilotController {
     @ApiResponse(responseCode = "422", description = "IDEMPOTENCY_KEY_REUSED (mesma chave com outro conteúdo)",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "429", description = "COPILOT_RATE_LIMITED (header Retry-After, em segundos) ou "
-            + "COPILOT_QUOTA_EXCEEDED (resetsAt no corpo)",
+            + "COPILOT_QUOTA_EXCEEDED (resetsAt no corpo; details window DAY/MONTH/TOKENS e plan)",
             headers = @Header(name = "Retry-After", description = "Segundos até a próxima pergunta (só no rate limit)",
                     schema = @Schema(type = "integer")),
             content = @Content(schema = @Schema(implementation = QuotaExceededError.class)))

@@ -106,6 +106,7 @@ public class CopilotPipeline {
     /** Admissão recusada: nada vai ao modelo nem ao ledger. */
     public CopilotResult refused(UUID requestId, Admission admission) {
         ResultCode code = switch (admission.code()) {
+            case ENTITLEMENT_REQUIRED -> ResultCode.ENTITLEMENT_REQUIRED;
             case CONSENT_REQUIRED -> ResultCode.CONSENT_REQUIRED;
             case RATE_LIMITED -> ResultCode.RATE_LIMITED;
             case QUOTA_EXCEEDED -> ResultCode.QUOTA_EXCEEDED;
@@ -113,7 +114,7 @@ public class CopilotPipeline {
             case ADMITTED -> throw new IllegalArgumentException("admitted request is not refused");
         };
         CopilotResult result = new CopilotResult(requestId, code, null, null, null, ValidationStatus.NOT_APPLICABLE,
-                admission.retryAfter(), admission.resetsAt(), versions());
+                admission.retryAfter(), admission.resetsAt(), versions(), List.of(), admission.window(), admission.plan());
         return done(result, admission, clock.instant());
     }
 
