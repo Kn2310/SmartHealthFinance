@@ -84,7 +84,11 @@ public enum ErrorCode {
 	/** Replay de uma pergunta já respondida numa conversa sem histórico (ADR-0040 §5). */
 	COPILOT_ALREADY_ANSWERED(HttpStatus.CONFLICT, "Esta pergunta já foi respondida. Pergunte de novo."),
 	/** Feedback sobre uma pergunta que não é da pessoa no Workspace, ou inexistente (ADR-0040 §8). */
-	COPILOT_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "Pergunta não encontrada.");
+	COPILOT_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "Pergunta não encontrada."),
+	/** O plano não inclui o recurso; details trazem entitlement e requiredPlan (ADR-0045 §10, ADR-0046 §8, §9). */
+	ENTITLEMENT_REQUIRED(HttpStatus.FORBIDDEN, "O plano atual não inclui este recurso."),
+	/** Trial já usado ou assinatura vigente (ADR-0046 §5). */
+	TRIAL_NOT_AVAILABLE(HttpStatus.CONFLICT, "O período de teste não está disponível para este Workspace.");
 
 	private final HttpStatus status;
 	private final String defaultMessage;
