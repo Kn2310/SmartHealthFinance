@@ -353,7 +353,8 @@ describe.skipIf(!hasBackend)('contrato do Copilot × backend (drift)', () => {
 
   it('códigos da resposta são ResultCode sem as falhas que viram erro HTTP', () => {
     const answered = javaEnum('copilot/domain/enums/ResultCode.java').filter(
-      (c) => !['CONSENT_REQUIRED', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'PROVIDER_UNAVAILABLE'].includes(c),
+      (c) =>
+        !['ENTITLEMENT_REQUIRED', 'CONSENT_REQUIRED', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'PROVIDER_UNAVAILABLE'].includes(c),
     )
     expect(sorted(COPILOT_ANSWER_CODES)).toEqual(sorted(answered))
   })
