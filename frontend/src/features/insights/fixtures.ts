@@ -82,6 +82,7 @@ export function readyList(overrides: Partial<InsightList> = {}): InsightList {
     page: 0,
     pageSize: 50,
     totalItems: 3,
+    visibility: { limited: false, visible: 3, hidden: 0, requiredPlan: null },
     ...overrides,
   }
 }

@@ -283,7 +283,7 @@ export const RECORD_FIELDS = {
   CopilotBreakdownRow: ['label', 'valueRef', 'detail'],
   CopilotAction: ['kind', 'label', 'targetId', 'targetName', 'params'],
   CopilotDataUsed: ['label', 'partial'],
-  CopilotUsage: ['month', 'day', 'dataScope', 'provisional'],
+  CopilotUsage: ['month', 'day', 'dataScope', 'provisional', 'plan'],
   CopilotUsageWindow: ['used', 'limit', 'resetsAt'],
   CopilotDataScope: ['from', 'to'],
   CopilotConversationSummary: ['id', 'title', 'createdAt', 'lastMessageAt', 'messageCount'],

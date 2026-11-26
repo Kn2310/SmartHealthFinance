@@ -83,6 +83,7 @@ export const usage = (overrides: Partial<Usage> = {}): Usage => ({
   day: { used: 1, limit: 20, resetsAt: '2026-09-23T03:00:00Z' },
   dataScope: { from: '2026-04', to: '2026-09' },
   provisional: true,
+  plan: 'PLUS',
   ...overrides,
 })
 
