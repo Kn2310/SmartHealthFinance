@@ -464,10 +464,17 @@ billing (sandbox) → D UI de plano e uso → E operação, staging e privacidad
   provedor; retenção de 5 anos
   - pendente: calibrar limites e preços com o golden set real; validação jurídica e contábil (tributos, NFS-e,
     retenção)
-- [ ] plans
-- [ ] subscriptions
-- [ ] entitlements
-- [ ] usage limits
+- [x] plans, subscriptions, entitlements e usage limits (Parte B, ADR-0046, `feature/monetization-module`): módulo
+  `monetization` com catálogo versionado `plans-v1.json` validado no boot, agregado `Subscription` e resolução pelas
+  datas; V27 `subscriptions` + `subscription_audit` (append-only); `GET /plans`, `GET .../subscription`,
+  `POST .../subscription/trial` (201/200/409); eventos `subscription.changed`/`entitlements.changed` v1; job horário
+  de expiração; porta `EntitlementReader` (sem cache, transação própria) usada pelo Copilot (403
+  `ENTITLEMENT_REQUIRED`, limites e rate limit do plano, 429 com `window`/`plan`, `/usage` com `plan` e 503) e pelos
+  Insights (corte do Free na lista, chips, destaques, relacionados, detalhe e ações); flag
+  `shf.monetization.enforcement` desligada (Plus implícito) até a Parte D; adendos 2026-11-26 aos ADRs 0021, 0023,
+  0024, 0039 e 0040 e 2026-12-02 aos ADRs 0040 e 0046 (guard da versão do catálogo)
+  - pendente: ligar a flag com as telas e o E2E (Parte D); `MONETIZATION_ENFORCEMENT` no compose/staging (Parte E);
+    escolher catálogo pela versão gravada junto com o `plans-v2`; `RECORD_FIELDS` dos schemas novos (Parte D)
 - [ ] billing abstraction
 
 ## M13 Hardening
