@@ -1,8 +1,10 @@
 package com.smarthealthfinance.monetization.application.service;
 
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
+import com.smarthealthfinance.monetization.application.exception.CatalogVersionMismatchException;
 import com.smarthealthfinance.monetization.domain.enums.Plan;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
+import com.smarthealthfinance.monetization.domain.model.PlanCatalog;
 import com.smarthealthfinance.monetization.domain.model.Subscription;
 import com.smarthealthfinance.monetization.domain.repository.SubscriptionRepository;
 import com.smarthealthfinance.monetization.domain.valueobject.CopilotAllowance;
@@ -22,6 +24,7 @@ import static com.smarthealthfinance.monetization.MonetizationFixtures.WORKSPACE
 import static com.smarthealthfinance.monetization.MonetizationFixtures.catalog;
 import static com.smarthealthfinance.monetization.MonetizationFixtures.trial;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** A flag de transição (ADR-0046 §12): desligada, o Free implícito recebe os entitlements do Plus. */
 class SubscriptionEntitlementsTest {
@@ -95,6 +98,19 @@ class SubscriptionEntitlementsTest {
 				.isEqualTo(SubscriptionStatus.TRIALING);
 		assertThat(reader(false, T0.plus(Duration.ofDays(1))).current(WORKSPACE).status())
 				.isEqualTo(SubscriptionStatus.TRIALING);
+	}
+
+	@Test
+	void aSubscriptionOfAnotherCatalogVersionIsAReadFailure() {
+		stored = trial();
+		SubscriptionEntitlements other = new SubscriptionEntitlements(repository,
+				new PlanCatalog("plans-v2", true, "BRL", catalog().specs()), Clock.fixed(T0, ZoneOffset.UTC),
+				() -> true);
+
+		assertThatThrownBy(() -> other.current(WORKSPACE)).isInstanceOf(CatalogVersionMismatchException.class)
+				.hasMessageContaining("plans-v1").hasMessageContaining("plans-v2");
+		stored = null;
+		assertThat(other.current(WORKSPACE).plan()).as("sem assinatura não há versão a comparar").isEqualTo(Plan.FREE);
 	}
 
 	@Test

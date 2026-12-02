@@ -105,8 +105,27 @@ public class InsightVisibility {
     }
 
     /**
+     * Uma leitura do plano e dos ativos para a requisição inteira: o que o plano deixa ver e os ativos visíveis na
+     * ordem da lista. Quem precisa dos dois reutiliza este valor em vez de ler de novo.
+     */
+    public record Exposure(InsightsAllowance allowance, List<Insight> visible) {
+    }
+
+    /** Lê o plano e os ativos uma vez e já aplica o corte. */
+    public Exposure exposure(WorkspaceId workspaceId) {
+        InsightsAllowance allowance = allowance(workspaceId);
+        return new Exposure(allowance, select(actives(workspaceId), allowance));
+    }
+
+    /** Os ativos visíveis no plano do Workspace (lê o plano e os ativos uma vez). */
+    public List<Insight> visible(WorkspaceId workspaceId) {
+        return exposure(workspaceId).visible();
+    }
+
+    /**
      * Barra o detalhe e as ações de um insight ativo oculto. Os demais estados (dispensado, resolvido, expirado) não
-     * têm corte: no Free só um visível pode ter sido dispensado (ADR-0046 §9).
+     * têm corte: no Free só um visível pode ter sido dispensado (ADR-0046 §9). Lê o plano uma vez, e os ativos só
+     * quando o plano tem corte.
      *
      * @throws EntitlementRequiredException o insight está oculto no plano do Workspace
      */
@@ -118,9 +137,18 @@ public class InsightVisibility {
         if (allowance.full()) {
             return;
         }
-        boolean visible = select(actives(workspaceId), allowance).stream()
-                .anyMatch(shown -> shown.id().equals(insight.id()));
-        if (!visible) {
+        requireVisible(insight, select(actives(workspaceId), allowance));
+    }
+
+    /** Barra o insight ativo que não está entre os {@code visible} já lidos (ver {@link #exposure}). */
+    public void requireVisible(Insight insight, Exposure exposure) {
+        if (insight.status() == InsightStatus.ACTIVE && !exposure.allowance().full()) {
+            requireVisible(insight, exposure.visible());
+        }
+    }
+
+    private void requireVisible(Insight insight, List<Insight> visible) {
+        if (visible.stream().noneMatch(shown -> shown.id().equals(insight.id()))) {
             meters.counter("shf.entitlement.denied", "entitlement", ENTITLEMENT).increment();
             throw new EntitlementRequiredException(ENTITLEMENT, REQUIRED_PLAN);
         }

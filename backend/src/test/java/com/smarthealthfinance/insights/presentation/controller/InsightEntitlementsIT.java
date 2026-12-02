@@ -21,6 +21,8 @@ import com.smarthealthfinance.support.IntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -255,6 +257,48 @@ class InsightEntitlementsIT extends IntegrationTest {
 		assertThat(get(INSIGHTS + "/highlights")).hasStatus(HttpStatus.OK);
 		assertThat(get(INSIGHT, merchant)).hasStatus(HttpStatus.FORBIDDEN);
 		assertThat(get(INSIGHT, spike)).hasStatus(HttpStatus.OK);
+	}
+
+	/**
+	 * A falha vem de dentro do leitor real (o repositório de assinaturas lança, com ou sem erro SQL que aborta a transação
+	 * do Postgres), não de um wrapper do leitor: a transação do caso de uso segue válida, o corte é o do Free e a ação
+	 * grava.
+	 */
+	@ParameterizedTest
+	@EnumSource(value = EntitlementTestSwitches.RepositoryFailure.class, names = { "THROW", "SQL_ERROR" })
+	void realReaderFailureInsideTheTransactionAppliesTheFreeRule(EntitlementTestSwitches.RepositoryFailure failure)
+			throws Exception {
+		assertThat(mvc.post().uri("/api/v1/workspaces/{id}/subscription/trial", workspace).with(ana()).exchange())
+				.hasStatus(HttpStatus.CREATED);
+		EntitlementTestSwitches.failRepository(failure);
+
+		MvcTestResult list = get(INSIGHTS);
+		assertThat(list).hasStatus(HttpStatus.OK);
+		assertThat(JsonPath.<Integer>read(body(list), "$.totalItems")).isEqualTo(4);
+		assertThat(JsonPath.<Boolean>read(body(list), "$.visibility.limited")).isTrue();
+		assertThat(body(list)).doesNotContain(HIDDEN_A, HIDDEN_B);
+
+		assertThat(get(INSIGHT, spike)).hasStatus(HttpStatus.OK);
+		assertThat(get(INSIGHT, merchant)).hasStatus(HttpStatus.FORBIDDEN);
+
+		assertThat(post(INSIGHT + "/seen", spike)).hasStatus(HttpStatus.OK);
+		assertThat(jdbc.queryForObject("select seen_at is not null from insights where id = ?", Boolean.class, spike))
+				.as("a ação gravou: a transação não ficou rollback-only").isTrue();
+		assertThat(post(INSIGHT + "/dismiss", merchant)).hasStatus(HttpStatus.FORBIDDEN);
+	}
+
+	@Test
+	void subscriptionOfAnotherCatalogVersionAppliesTheFreeRuleWithoutAnError() throws Exception {
+		assertThat(mvc.post().uri("/api/v1/workspaces/{id}/subscription/trial", workspace).with(ana()).exchange())
+				.hasStatus(HttpStatus.CREATED);
+		jdbc.update("update subscriptions set catalog_version = 'plans-v0'");
+
+		MvcTestResult list = get(INSIGHTS);
+
+		assertThat(list).hasStatus(HttpStatus.OK);
+		assertThat(JsonPath.<Integer>read(body(list), "$.totalItems")).isEqualTo(4);
+		assertThat(JsonPath.<Boolean>read(body(list), "$.visibility.limited")).isTrue();
+		assertThat(get(INSIGHT, merchant)).hasStatus(HttpStatus.FORBIDDEN);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

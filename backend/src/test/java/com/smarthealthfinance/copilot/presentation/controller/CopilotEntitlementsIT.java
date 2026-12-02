@@ -13,6 +13,8 @@ import com.smarthealthfinance.support.EntitlementTestSwitches;
 import com.smarthealthfinance.support.IntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -226,6 +228,39 @@ class CopilotEntitlementsIT extends IntegrationTest {
 
 		EntitlementTestSwitches.failReads(false);
 		assertThat(ask(key(), BALANCE)).as("o módulo volta, o Copilot volta").hasStatus(HttpStatus.OK);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = EntitlementTestSwitches.RepositoryFailure.class, names = { "THROW", "SQL_ERROR" })
+	void failureInsideTheRealReaderAlsoClosesTheCopilotWith503(EntitlementTestSwitches.RepositoryFailure failure)
+			throws Exception {
+		startTrial();
+		grantConsent();
+		EntitlementTestSwitches.failRepository(failure);
+
+		MvcTestResult unavailable = ask(key(), BALANCE);
+
+		assertThat(unavailable).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+		assertThat(JsonPath.<String>read(body(unavailable), "$.code")).isEqualTo("COPILOT_UNAVAILABLE");
+		assertThat(jdbc.queryForObject("select count(*) from ai_usage", Long.class)).isZero();
+		assertThat(mvc.get().uri(USAGE, workspace).with(ana()).exchange()).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+
+		EntitlementTestSwitches.failRepository(EntitlementTestSwitches.RepositoryFailure.NONE);
+		assertThat(ask(key(), BALANCE)).hasStatus(HttpStatus.OK);
+	}
+
+	@Test
+	void subscriptionOfAnotherCatalogVersionClosesTheCopilotWith503() throws Exception {
+		startTrial();
+		grantConsent();
+		jdbc.update("update subscriptions set catalog_version = 'plans-v0'");
+
+		MvcTestResult unavailable = ask(key(), BALANCE);
+
+		assertThat(unavailable).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+		assertThat(JsonPath.<String>read(body(unavailable), "$.code")).isEqualTo("COPILOT_UNAVAILABLE");
+		assertThat(jdbc.queryForObject("select count(*) from ai_usage", Long.class)).isZero();
+		assertThat(mvc.get().uri(USAGE, workspace).with(ana()).exchange()).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

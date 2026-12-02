@@ -158,10 +158,11 @@ public class InsightQueries {
     public InsightViews.Detail detail(UUID workspaceId, UUID insightId) {
         WorkspaceId id = authorize(workspaceId);
         Insight insight = store.findById(id, insightId).orElseThrow(InsightNotFoundException::new);
-        visibility.requireVisible(id, insight);
+        InsightVisibility.Exposure exposure = visibility.exposure(id);
+        visibility.requireVisible(insight, exposure);
         InsightsFreshness freshness = status.freshness(id);
         LocalDate today = loader.today();
-        List<Insight> related = visible(id).stream()
+        List<Insight> related = exposure.visible().stream()
                 .filter(other -> !other.id().equals(insight.id()) && related(insight, other))
                 .limit(RELATED)
                 .toList();
@@ -262,9 +263,9 @@ public class InsightQueries {
         return overview.dataSources(id, OverviewPeriod.resolve(PeriodType.CUSTOM, from.get(), to.get(), today));
     }
 
-    /** Os ativos que o plano do Workspace deixa ver, na ordem da lista (ADR-0046 §9). */
+    /** Os ativos que o plano do Workspace deixa ver, na ordem da lista (ADR-0046 §9); uma leitura do plano. */
     private List<Insight> visible(WorkspaceId id) {
-        return InsightVisibility.select(visibility.actives(id), visibility.allowance(id));
+        return visibility.visible(id);
     }
 
     /** {@code NO_DATA} sem lançamento; {@code INSUFFICIENT_HISTORY} sem insight ativo e com menos de 2 meses antes de P. */
