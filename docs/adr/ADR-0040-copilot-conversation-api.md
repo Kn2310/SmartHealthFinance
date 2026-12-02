@@ -194,6 +194,9 @@ Falha na leitura do plano → `503 COPILOT_UNAVAILABLE`. O 403 libera a chave de
   - **Adendo (2026-11-26, ADR-0046 §8, aprovado pelo usuário):** ganha `plan` (`FREE`/`PLUS`/`PRO`). Os limites vêm
     do plano, e no Free são 0, com o uso já registrado. `provisional` passa a vir do catálogo: verdadeiro enquanto os
     limites não forem calibrados. Mudança aditiva.
+  - **Adendo (2026-12-02, aprovado pelo usuário):** se a leitura do plano falhar, `GET /copilot/usage` responde
+    `503 COPILOT_UNAVAILABLE`, como a admissão (falha fechada, ADR-0045 §8). O 503 é declarado no OpenAPI. Mudança
+    aditiva.
 - `FeedbackRequest`: `{ "rating": "HELPFUL | NOT_HELPFUL", "reason": "WRONG_NUMBERS | DID_NOT_ANSWER | CONFUSING |
   OTHER" | null }`. Sem texto livre.
   - Tabela `copilot_feedback`: `request_id`, Workspace, pessoa, avaliação, motivo, intenção, versões, datas e

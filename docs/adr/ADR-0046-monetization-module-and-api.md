@@ -59,6 +59,12 @@ CopilotAllowance(dailyQuestions, monthlyQuestions, monthlyInputTokens, ratePerMi
   Copilot): chaves conhecidas, inteiros ≥ 0, preço decimal com 2 casas em BRL lido como `BigDecimal`.
 - Conteúdo: os números do ADR-0045 §2 e §7. Mudar número = `plans-v2` (nova versão do arquivo); a assinatura guarda
   a versão do catálogo em que foi criada, e os entitlements seguem a versão vigente da assinatura.
+- **Adendo (2026-12-02, aprovado pelo usuário):** enquanto só existir `plans-v1`, só um catálogo é carregado. A
+  escolha do catálogo pela versão gravada na assinatura entra junto com o `plans-v2`. Até lá, uma assinatura com
+  versão diferente da carregada é tratada como falha de leitura dos entitlements: o Copilot responde 503 e os
+  Insights seguem a regra do Free (§8, §9). O loader também rejeita catálogo incoerente no boot: `ratePerMinute`,
+  `dailyQuestions`, `monthlyQuestions` ou `monthlyInputTokens` iguais a 0 em plano com `COPILOT`, e plano pago sem
+  `COPILOT` ou sem `INSIGHTS_FULL`.
 
 ### 4. Dados (migration `V27__create_subscriptions.sql`, só aditiva, sem backfill)
 
