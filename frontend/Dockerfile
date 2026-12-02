@@ -38,7 +38,10 @@ WORKDIR /app
 
 # Usuário sem privilégio e sem shell de login; os arquivos do app pertencem a root (somente leitura para o app).
 # O runtime só precisa do `node`: npm, corepack e yarn da imagem base saem (menos superfície e menos CVEs).
-RUN addgroup -S app && adduser -S -G app -H -s /sbin/nologin app \
+# `apk upgrade` aplica as correções de segurança do Alpine publicadas depois do digest fixado (o scan do CI barra
+# HIGH/CRITICAL corrigíveis); sem cache do índice na imagem final.
+RUN apk upgrade --no-cache \
+	&& addgroup -S app && adduser -S -G app -H -s /sbin/nologin app \
 	&& rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
 		/usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
