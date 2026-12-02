@@ -2,6 +2,7 @@ package com.smarthealthfinance.monetization.domain.model;
 
 import com.smarthealthfinance.monetization.domain.enums.Plan;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
+import com.smarthealthfinance.monetization.domain.valueobject.CopilotAllowance;
 import com.smarthealthfinance.monetization.domain.valueobject.Entitlements;
 
 import java.util.EnumMap;
@@ -42,6 +43,16 @@ public final class PlanCatalog {
         PlanSpec free = byPlan.get(Plan.FREE);
         if (free.copilot() != null || free.insights().full() || free.price().signum() != 0) {
             throw new IllegalArgumentException("FREE has no copilot, limited insights and no price");
+        }
+        for (PlanSpec spec : byPlan.values()) {
+            CopilotAllowance copilot = spec.copilot();
+            if (copilot != null && (copilot.ratePerMinute() == 0 || copilot.dailyQuestions() == 0
+                    || copilot.monthlyQuestions() == 0 || copilot.monthlyInputTokens() == 0)) {
+                throw new IllegalArgumentException(spec.plan() + " copilot limits must be greater than zero");
+            }
+            if (spec.plan() != Plan.FREE && (copilot == null || !spec.insights().full())) {
+                throw new IllegalArgumentException(spec.plan() + " is paid and needs COPILOT and INSIGHTS_FULL");
+            }
         }
         this.plans = Map.copyOf(byPlan);
     }

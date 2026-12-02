@@ -7,6 +7,7 @@ import com.smarthealthfinance.monetization.domain.valueobject.InsightsAllowance;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 
@@ -90,6 +91,29 @@ class PlanCatalogLoaderTest {
 		assertRejected(VALID.replace("\"copilot\": null,", "\"copilot\": {\"dailyQuestions\": 1, "
 				+ "\"monthlyQuestions\": 1, \"monthlyInputTokens\": 1, \"ratePerMinute\": 1},"));
 		assertRejected(VALID.replace("\"price\": \"0.00\"", "\"price\": \"1.00\""));
+	}
+
+	@Test
+	void zeroCopilotLimitsAreRejected() {
+		assertRejected(VALID.replace("\"dailyQuestions\": 10", "\"dailyQuestions\": 0"));
+		assertRejected(VALID.replace("\"monthlyQuestions\": 100", "\"monthlyQuestions\": 0"));
+		assertRejected(VALID.replace("\"monthlyInputTokens\": 1000000", "\"monthlyInputTokens\": 0"));
+		assertRejected(VALID.replace("\"ratePerMinute\": 3", "\"ratePerMinute\": 0"));
+		assertRejected(VALID.replace("\"ratePerMinute\": 6", "\"ratePerMinute\": 0"));
+	}
+
+	@Test
+	void paidPlansNeedCopilotAndFullInsights() {
+		for (String plan : new String[] { "PLUS", "PRO" }) {
+			JsonNode withoutCopilot = read(VALID);
+			((ObjectNode) withoutCopilot.get("plans").get(plan)).putNull("copilot");
+			assertThatThrownBy(() -> PlanCatalogLoader.parse(withoutCopilot)).isInstanceOf(IllegalStateException.class);
+
+			JsonNode limitedInsights = read(VALID);
+			((ObjectNode) limitedInsights.get("plans").get(plan)).set("insights",
+					read("{\"full\": false, \"visibleLimit\": 3, \"riskAlertBonus\": 1}"));
+			assertThatThrownBy(() -> PlanCatalogLoader.parse(limitedInsights)).isInstanceOf(IllegalStateException.class);
+		}
 	}
 
 	@Test
