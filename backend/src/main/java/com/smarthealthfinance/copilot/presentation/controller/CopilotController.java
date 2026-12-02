@@ -162,6 +162,8 @@ public class CopilotController {
     @ApiResponse(responseCode = "200", description = "Uso calculado no usage ledger, com a mesma regra da quota")
     @ApiResponse(responseCode = "404", description = "WORKSPACE_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "503", description = "COPILOT_UNAVAILABLE (a leitura do plano falhou; falha fechada)",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     public UsageResponse usage(@PathVariable UUID workspaceId) {
         return UsageResponse.from(getUsage.execute(workspaceId));
     }

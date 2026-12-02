@@ -2288,6 +2288,7 @@ export interface paths {
       responses: {
         200: { content: { 'application/json': components['schemas']['CopilotUsage'] } }
         404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
       }
     }
   }

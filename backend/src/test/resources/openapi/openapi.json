@@ -8044,6 +8044,16 @@
               }
             },
             "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "COPILOT_UNAVAILABLE (a leitura do plano falhou; falha fechada)"
           }
         },
         "summary" : "Uso do Copilot no Workspace: perguntas do mês e do dia (limites provisórios) e o recorte de dados. Exige só membership, não consentimento",
