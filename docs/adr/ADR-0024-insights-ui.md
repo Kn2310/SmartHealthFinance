@@ -48,6 +48,8 @@ do `M-More`, até aqui "Em breve".
      `CATEGORY_SPIKE` da mesma categoria e mês, o link vira "Ver insight" (`/insights/:id`); senão, "Ver categoria".
    - Navegação: contagem de Importantes ao lado de "Insights" na sidebar/trilho e "N importantes" no `M-More` (Insights
      deixa de ser "Em breve"); some sem Importantes ou se a chamada falhar.
+   - **Adendo (2026-11-26, ADR-0046 §9):** no Free, `importantCount` conta só os insights visíveis. A tela não
+     aplica regra de plano.
    - **Adendo (2026-10-26, ADR-0028 §7):** o chip **Cartões** é habilitado, com contagem. "Registrar pagamento" leva a
      `/transactions/new?type=CARD_PAYMENT&cardId=`; "Ver cartão" e "Ver fatura" ficam desabilitados com "Em breve" até
      as rotas `/cards/...` da Parte F.

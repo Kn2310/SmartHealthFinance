@@ -1592,6 +1592,23 @@
         },
         "type" : "object"
       },
+      "CopilotEntitlement" : {
+        "properties" : {
+          "dailyQuestions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "monthlyQuestions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ratePerMinute" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "CopilotEntryContext" : {
         "properties" : {
           "cardId" : {
@@ -1662,6 +1679,10 @@
           },
           "month" : {
             "$ref" : "#/components/schemas/CopilotUsageWindow"
+          },
+          "plan" : {
+            "description" : "FREE, PLUS ou PRO; no FREE os limites são 0",
+            "type" : "string"
           },
           "provisional" : {
             "type" : "boolean"
@@ -3740,6 +3761,9 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "visibility" : {
+            "$ref" : "#/components/schemas/InsightVisibilityDto"
+          },
           "workspaceId" : {
             "format" : "uuid",
             "type" : "string"
@@ -3830,6 +3854,41 @@
           "to" : {
             "format" : "date",
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InsightVisibilityDto" : {
+        "properties" : {
+          "hidden" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "limited" : {
+            "type" : "boolean"
+          },
+          "requiredPlan" : {
+            "type" : "string"
+          },
+          "visible" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "InsightsEntitlement" : {
+        "properties" : {
+          "full" : {
+            "type" : "boolean"
+          },
+          "riskAlertBonus" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "visibleLimit" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4262,6 +4321,55 @@
         },
         "type" : "object"
       },
+      "PlanCatalog" : {
+        "properties" : {
+          "plans" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanDescription"
+            },
+            "type" : "array"
+          },
+          "provisional" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PlanDescription" : {
+        "properties" : {
+          "entitlements" : {
+            "$ref" : "#/components/schemas/PlanEntitlements"
+          },
+          "plan" : {
+            "type" : "string"
+          },
+          "price" : {
+            "$ref" : "#/components/schemas/MoneyDto"
+          },
+          "trialDays" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PlanEntitlements" : {
+        "properties" : {
+          "copilot" : {
+            "$ref" : "#/components/schemas/CopilotEntitlement"
+          },
+          "insights" : {
+            "$ref" : "#/components/schemas/InsightsEntitlement"
+          },
+          "openFinance" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "PreviewGoalRequest" : {
         "properties" : {
           "deadline" : {
@@ -4600,6 +4708,55 @@
           },
           "minimumPayment" : {
             "$ref" : "#/components/schemas/MoneyDto"
+          }
+        },
+        "type" : "object"
+      },
+      "SubscriptionTrial" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "days" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SubscriptionView" : {
+        "properties" : {
+          "cancelAtPeriodEnd" : {
+            "type" : "boolean"
+          },
+          "catalogVersion" : {
+            "type" : "string"
+          },
+          "currentPeriodEnd" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "entitlements" : {
+            "$ref" : "#/components/schemas/PlanEntitlements"
+          },
+          "graceEndsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "pendingPlan" : {
+            "type" : "string"
+          },
+          "plan" : {
+            "type" : "string"
+          },
+          "provisional" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "trial" : {
+            "$ref" : "#/components/schemas/SubscriptionTrial"
           }
         },
         "type" : "object"
@@ -5039,6 +5196,25 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/plans" : {
+      "get" : {
+        "operationId" : "listPlans",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PlanCatalog"
+                }
+              }
+            },
+            "description" : "Catálogo, com a versão e se os números são provisórios"
+          }
+        },
+        "summary" : "Catálogo de planos vigente: preços e limites (provisórios)",
+        "tags" : [ "Monetization" ]
+      }
+    },
     "/api/v1/users/me" : {
       "get" : {
         "operationId" : "get_2",
@@ -7711,7 +7887,7 @@
                 }
               }
             },
-            "description" : "COPILOT_CONSENT_REQUIRED (sem COPILOT_DATA_USE ativo)"
+            "description" : "ENTITLEMENT_REQUIRED (o plano não inclui o Copilot; entitlement=COPILOT, requiredPlan=PLUS) ou COPILOT_CONSENT_REQUIRED (sem COPILOT_DATA_USE ativo)"
           },
           "404" : {
             "content" : {
@@ -7751,7 +7927,7 @@
                 }
               }
             },
-            "description" : "COPILOT_RATE_LIMITED (header Retry-After, em segundos) ou COPILOT_QUOTA_EXCEEDED (resetsAt no corpo)",
+            "description" : "COPILOT_RATE_LIMITED (header Retry-After, em segundos) ou COPILOT_QUOTA_EXCEEDED (resetsAt no corpo; details window DAY/MONTH/TOKENS e plan)",
             "headers" : {
               "Retry-After" : {
                 "description" : "Segundos até a próxima pergunta (só no rate limit)",
@@ -7868,6 +8044,16 @@
               }
             },
             "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "COPILOT_UNAVAILABLE (a leitura do plano falhou; falha fechada)"
           }
         },
         "summary" : "Uso do Copilot no Workspace: perguntas do mês e do dia (limites provisórios) e o recorte de dados. Exige só membership, não consentimento",
@@ -9875,6 +10061,16 @@
             },
             "description" : "Detalhe do insight"
           },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)"
+          },
           "404" : {
             "content" : {
               "*/*" : {
@@ -9920,6 +10116,16 @@
               }
             },
             "description" : "Insight dispensado"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)"
           },
           "404" : {
             "content" : {
@@ -9997,6 +10203,16 @@
             },
             "description" : "VALIDATION_FAILED (value INVALID)"
           },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)"
+          },
           "404" : {
             "content" : {
               "*/*" : {
@@ -10042,6 +10258,16 @@
               }
             },
             "description" : "Insight atualizado"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "ENTITLEMENT_REQUIRED (insight ativo oculto no plano do Workspace; entitlement=INSIGHTS_FULL)"
           },
           "404" : {
             "content" : {
@@ -10747,6 +10973,102 @@
         },
         "summary" : "Ignora a série (IGNORED); ela não volta a ser sugerida. Idempotente",
         "tags" : [ "Forecast" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/subscription" : {
+      "get" : {
+        "operationId" : "getSubscription",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Assinatura efetiva do Workspace"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          }
+        },
+        "summary" : "Plano, estado, ciclo e entitlements do Workspace (Free quando não há assinatura vigente)",
+        "tags" : [ "Monetization" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/subscription/trial" : {
+      "post" : {
+        "operationId" : "startTrial",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Já estava em trial (idempotente)"
+          },
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Trial criado"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "TRIAL_NOT_AVAILABLE (trial já usado ou assinatura vigente)"
+          }
+        },
+        "summary" : "Inicia o trial do Plus (uma vez por Workspace, sem cartão); repetir em trial vigente é idempotente",
+        "tags" : [ "Monetization" ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/transactions" : {

@@ -7,6 +7,10 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 
 import com.smarthealthfinance.cards.application.port.CardPortfolio;
 import com.smarthealthfinance.forecast.application.port.ForecastReader;
+import com.smarthealthfinance.monetization.application.port.EntitlementReader;
+import com.smarthealthfinance.monetization.domain.valueobject.CopilotAllowance;
+import com.smarthealthfinance.monetization.domain.valueobject.Entitlements;
+import com.smarthealthfinance.monetization.domain.valueobject.InsightsAllowance;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -447,9 +451,12 @@ class ArchitectureTest {
 					com.smarthealthfinance.identity.application.service.CurrentUserService.class))
 			.or(JavaClass.Predicates.equivalentTo(
 					com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard.class))
-			.or(copilotToolUseCase()))
+			.or(copilotToolUseCase())
+			// Da monetização, só a porta de entitlements e o snapshot (ADR-0046 §10).
+			.or(monetizationPublicApi()))
 		.allowEmptyShould(true)
-		.because("o Copilot lê os outros módulos só por uma lista fechada: autorização, a porta de consentimento e, na "
+		.because("o Copilot lê os outros módulos só por uma lista fechada: autorização, a porta de consentimento, a porta de "
+				+ "entitlements e, na "
 				+ "Parte C, os casos de uso de leitura das tools; nunca repositórios, adapters ou escrita (ADR-0039 §4)");
 
 	private static com.tngtech.archunit.base.DescribedPredicate<JavaClass> copilotToolUseCase() {
@@ -514,6 +521,58 @@ class ArchitectureTest {
 		.allowEmptyShould(true)
 		.because("outro módulo verifica consentimento só pela porta ConsentReader e pelo enum ConsentPurpose "
 				+ "(ADR-0038 §6)");
+
+	// Monetization (ADR-0046 §10) só conhece a autorização do Identity e nenhum módulo financeiro. Fora dela, só o
+	// Copilot e os Insights a usam, e só pela porta EntitlementReader, pelo snapshot Entitlements e pelos enums do plano.
+
+	/** A parte pública do módulo: a porta, o snapshot e as alocações que ele carrega, e os enums do plano. */
+	private static DescribedPredicate<JavaClass> monetizationPublicApi() {
+		return JavaClass.Predicates.belongToAnyOf(EntitlementReader.class, Entitlements.class, CopilotAllowance.class,
+				InsightsAllowance.class)
+			.or(JavaClass.Predicates.resideInAPackage("com.smarthealthfinance.monetization.domain.enums.."));
+	}
+
+	@ArchTest
+	static final ArchRule monetizationOnlyDependsOnIdentityAuthorizationAndShared = classes().that()
+		.resideInAPackage("com.smarthealthfinance.monetization..")
+		.should()
+		.onlyDependOnClassesThat(JavaClass.Predicates.resideOutsideOfPackage("com.smarthealthfinance..")
+			.or(JavaClass.Predicates.resideInAnyPackage("com.smarthealthfinance.monetization..", SHARED,
+					"com.smarthealthfinance.identity.domain.valueobject.."))
+			.or(JavaClass.Predicates.equivalentTo(
+					com.smarthealthfinance.identity.application.service.CurrentUserService.class))
+			.or(JavaClass.Predicates.equivalentTo(
+					com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard.class)))
+		.allowEmptyShould(true)
+		.because("a monetização só depende da autorização do Identity e do shared; nenhum módulo financeiro, nem o "
+				+ "Copilot nem os Insights que a consomem (ADR-0046 §1, §10)");
+
+	@ArchTest
+	static final ArchRule otherModulesUseOnlyTheEntitlementReader = noClasses().that()
+		.resideInAPackage("com.smarthealthfinance..")
+		.and()
+		.resideOutsideOfPackage("com.smarthealthfinance.monetization..")
+		.should()
+		.dependOnClassesThat(JavaClass.Predicates.resideInAPackage("com.smarthealthfinance.monetization..")
+			.and(DescribedPredicate.not(monetizationPublicApi())))
+		.allowEmptyShould(true)
+		.because("outro módulo lê os entitlements só pela porta EntitlementReader e pelo snapshot Entitlements "
+				+ "(ADR-0046 §10)");
+
+	@ArchTest
+	static final ArchRule onlyCopilotAndInsightsDependOnMonetization = noClasses().that()
+		.resideInAnyPackage("com.smarthealthfinance.accounts..", "com.smarthealthfinance.transactions..",
+				"com.smarthealthfinance.cards..", "com.smarthealthfinance.overview..",
+				"com.smarthealthfinance.analytics..", "com.smarthealthfinance.health..",
+				"com.smarthealthfinance.forecast..", "com.smarthealthfinance.goals..",
+				"com.smarthealthfinance.ingestion..", "com.smarthealthfinance.consents..",
+				"com.smarthealthfinance.identity..", SHARED)
+		.should()
+		.dependOnClassesThat()
+		.resideInAPackage("com.smarthealthfinance.monetization..")
+		.allowEmptyShould(true)
+		.because("o núcleo financeiro nunca consulta a monetização: sem plano, ele funciona igual (ADR-0045 §8, "
+				+ "ADR-0046 §10)");
 
 	// Goals (ADR-0034 §8, ADR-0035) fica a jusante: lê saldos e movimentos pelas portas do Overview e pelo domínio de
 	// Accounts e Transactions, e lança o aporte só pelo caso de uso CreateTransaction. Ninguém depende de Goals.

@@ -47,10 +47,20 @@ Referência: ADR-0039 (modelo de IA), ADR-0038 (consentimentos). Configuração 
 
 ## Ajustar quotas e rate limit
 
-- Valores provisórios até o M12 em `shf.copilot.limits.*`:
-  - 10 perguntas por dia e 100 por mês por Workspace;
-  - 1.000.000 tokens de entrada por mês;
-  - 3 perguntas por minuto por pessoa (`bucket-capacity: 3`, `refill-interval: 20s`).
+- Os limites vêm do plano do Workspace, no catálogo versionado
+  `backend/src/main/resources/monetization/plans-v1.json` (ADR-0045 §2, ADR-0046 §3). As propriedades
+  `shf.copilot.limits.*`, `bucket-capacity` e `refill-interval` foram removidas. Valores provisórios:
+  - Plus: 10 perguntas por dia, 100 por mês, 1.000.000 tokens de entrada por mês e 3 perguntas por minuto por pessoa
+    (balde de 3, recarga de 20 s);
+  - Pro: 50 por dia, 500 por mês, 5.000.000 tokens e 6 por minuto (balde de 6, recarga de 10 s);
+  - Free não tem Copilot.
+- Mudar um número exige uma nova versão do catálogo (`plans-v2`), não editar o `plans-v1` em produção. Enquanto só o
+  `plans-v1` é carregado, uma assinatura gravada com outra versão conta como falha de leitura do plano: o Copilot
+  responde 503 e os Insights seguem a regra do Free. O catálogo é validado no boot: limites do Copilot iguais a 0 e
+  plano pago sem `COPILOT` ou sem `INSIGHTS_FULL` impedem a API de subir.
+- Flag `shf.monetization.enforcement` (variável `MONETIZATION_ENFORCEMENT`, padrão `false`, ligada na Parte D, ADR-0046
+  §12). Desligada, o Workspace sem assinatura vigente recebe os entitlements do Plus: os limites de antes do M12 seguem
+  valendo e ninguém é barrado por plano. Ligada, vale o Free implícito (sem Copilot e com o corte dos Insights).
 - As quotas contam no **usage ledger** (`ai_usage`, Postgres), no fuso de negócio (`shf.overview.zone`).
 - O Redis guarda só o token bucket (`shf:copilot:rl:{workspaceId}:{userId}`, com TTL). Apagar a chave zera o balde de
   uma pessoa.

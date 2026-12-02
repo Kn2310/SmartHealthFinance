@@ -15,6 +15,7 @@ import com.smarthealthfinance.copilot.application.exception.CopilotUnavailableEx
 import com.smarthealthfinance.copilot.application.port.CopilotIdempotency;
 import com.smarthealthfinance.copilot.application.usecase.AskCopilot;
 import com.smarthealthfinance.copilot.domain.model.EntryContext;
+import com.smarthealthfinance.shared.domain.EntitlementRequiredException;
 import com.smarthealthfinance.shared.domain.InvalidValueException;
 import com.smarthealthfinance.transactions.domain.valueobject.IdempotencyKey;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,6 +49,10 @@ import java.util.UUID;
 public class SubmitCopilotQuestion {
 
     private static final Logger log = LoggerFactory.getLogger(SubmitCopilotQuestion.class);
+
+    /** A chave do catálogo e o menor plano que a concede (ADR-0046 §8). */
+    private static final String ENTITLEMENT_COPILOT = "COPILOT";
+    private static final String REQUIRED_PLAN = "PLUS";
 
     /**
      * O resultado, a pergunta como foi enviada (normalizada), o instante da resposta e, com histórico, a conversa e a
@@ -152,9 +157,12 @@ public class SubmitCopilotQuestion {
         }
         meters.counter("shf.copilot.api.responses", "code", result.code().name()).increment();
         switch (result.code()) {
+            case ENTITLEMENT_REQUIRED -> throw released(member, key,
+                    new EntitlementRequiredException(ENTITLEMENT_COPILOT, REQUIRED_PLAN));
             case CONSENT_REQUIRED -> throw released(member, key, new CopilotConsentRequiredException());
             case RATE_LIMITED -> throw released(member, key, new CopilotRateLimitedException(result.retryAfter()));
-            case QUOTA_EXCEEDED -> throw released(member, key, new CopilotQuotaExceededException(result.resetsAt()));
+            case QUOTA_EXCEEDED -> throw released(member, key,
+                    new CopilotQuotaExceededException(result.resetsAt(), result.quotaWindow(), result.plan()));
             case PROVIDER_UNAVAILABLE -> throw released(member, key, new CopilotUnavailableException());
             default -> {
                 // segue: OK, SAFE_MODE, INSUFFICIENT_DATA e OUT_OF_SCOPE são gravados e concluem a chave

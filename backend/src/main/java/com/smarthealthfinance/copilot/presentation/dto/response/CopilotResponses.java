@@ -163,17 +163,21 @@ public final class CopilotResponses {
         }
     }
 
-    /** Uso do Copilot no Workspace; os limites são provisórios até o M12. */
+    /**
+     * Uso do Copilot no Workspace e o plano que define os limites (ADR-0046 §8). {@code provisional}: os limites do
+     * catálogo ainda não foram calibrados.
+     */
     @Schema(name = "CopilotUsage")
     public record UsageResponse(UsageWindow month, UsageWindow day,
                                 @Schema(description = "Meses com dados que o Copilot enxerga; nulo sem dados",
                                         nullable = true) DataScope dataScope,
-                                boolean provisional) {
+                                boolean provisional,
+                                @Schema(description = "FREE, PLUS ou PRO; no FREE os limites são 0") String plan) {
 
         public static UsageResponse from(GetCopilotUsage.Usage usage) {
             return new UsageResponse(UsageWindow.from(usage.month()), UsageWindow.from(usage.day()),
                     usage.dataScope().map(scope -> new DataScope(scope.from().toString(), scope.to().toString())).orElse(null),
-                    usage.provisional());
+                    usage.provisional(), usage.plan());
         }
     }
 

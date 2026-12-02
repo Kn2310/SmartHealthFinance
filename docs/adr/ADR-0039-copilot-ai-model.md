@@ -370,6 +370,16 @@ Regra de ouro: **a IA interpreta; o sistema calcula.** Toda decisão abaixo serv
   - chave `shf:copilot:rl:{workspaceId}:{userId}` com TTL;
   - estouro → `RATE_LIMITED`, que vira 429 com `Retry-After` na API da 8.2;
   - Redis fora → falha fechada para o Copilot (`UNAVAILABLE`), sem afetar o resto do app.
+- **Adendo (2026-11-26, ADR-0045 §4 e ADR-0046 §8, aprovado pelo usuário): limites por plano.**
+  - As quotas provisórias saem da configuração (`shf.copilot.limits.daily-questions`, `monthly-questions`,
+    `monthly-input-tokens`, `bucket-capacity`, `refill-interval`). Ficam `enabled` e o fuso.
+  - Os limites vêm do `EntitlementReader` (catálogo `plans-v1`): Plus 10/dia, 100/mês, 1M tokens de entrada/mês e
+    3/min; Pro 50, 500, 5M e 6/min. Provisórios até a calibração.
+  - Rate limit: capacidade = perguntas por minuto do plano; recarga = 60 s ÷ esse número. Mesma chave Redis.
+  - A contagem no ledger, as janelas de calendário no fuso de negócio e as limitações aceitas não mudam.
+  - Sem `COPILOT` → `ENTITLEMENT_REQUIRED`; falha na leitura do plano → `UNAVAILABLE`.
+  - Até a Parte D do M12, a flag `shf.monetization.enforcement` desligada dá a todo Workspace sem assinatura os
+    limites do Plus, iguais às quotas anteriores.
 
 ### 11. Versionamento
 

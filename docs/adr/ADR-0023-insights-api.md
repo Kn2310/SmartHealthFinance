@@ -103,6 +103,15 @@ de Insights no `M-More` e as ações dispensar, visto e "útil / não útil".
 - O link "Ver as N transações" conta só as contas incluídas no total (a projeção); a lista de transações não tem
   esse filtro, então o número diverge só quando há conta de despesa fora do total. Documentado.
 - "Insights limitados" no Free (05.4.1) continua fora; a ordem fixa permite o corte na leitura depois.
+- **Adendo (2026-11-26, ADR-0046 §9, aprovado pelo usuário):** o corte do Free entra na leitura, por
+  `InsightVisibility`.
+  - Lista `ACTIVE`: filtros e paginação sobre os visíveis, `total` dos visíveis e o campo novo
+    `visibility {limited, visible, hidden, requiredPlan}`.
+  - Chips, destaques (inclusive `importantCount`) e relacionados: só os visíveis.
+  - Detalhe e ações (`seen`, `dismiss`, `feedback`) de um oculto → `403 ENTITLEMENT_REQUIRED`
+    (`entitlement=INSIGHTS_FULL`).
+  - Dispensados sem corte. Falha na leitura do plano → regra do Free, sem erro. Plus e Pro sem mudança.
+  - Mudança aditiva.
 
 ## Security / Privacy
 

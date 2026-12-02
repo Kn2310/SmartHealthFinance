@@ -13,6 +13,7 @@ import com.smarthealthfinance.insights.application.exception.InsightNotFoundExce
 import com.smarthealthfinance.insights.application.exception.RelatedTransactionNotFoundException;
 import com.smarthealthfinance.insights.application.port.InsightStore;
 import com.smarthealthfinance.insights.application.service.InsightInputLoader;
+import com.smarthealthfinance.insights.application.service.InsightVisibility;
 import com.smarthealthfinance.insights.domain.enums.Importance;
 import com.smarthealthfinance.insights.domain.enums.InsightDetector;
 import com.smarthealthfinance.insights.domain.enums.InsightStatus;
@@ -23,6 +24,7 @@ import com.smarthealthfinance.insights.domain.model.InsightsFreshness;
 import com.smarthealthfinance.insights.domain.model.SourceRef;
 import com.smarthealthfinance.insights.domain.service.InsightRules;
 import com.smarthealthfinance.insights.domain.valueobject.EvaluationPeriod;
+import com.smarthealthfinance.monetization.domain.valueobject.InsightsAllowance;
 import com.smarthealthfinance.overview.application.port.OverviewReadModel;
 import com.smarthealthfinance.overview.domain.enums.DataSource;
 import com.smarthealthfinance.overview.domain.enums.PeriodType;
@@ -48,7 +50,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Leituras da API de Insights (ADR-0023): lista com contagens, detalhe, destaques da Home e relacionados. Autoriza o
  * membro antes de validar; nunca gera nem recalcula — só lê o que a geração gravou (a freshness pode marcar o
- * Workspace, por isso as transações são de escrita).
+ * Workspace, por isso as transações são de escrita). O plano do Workspace corta só a exposição dos ativos
+ * ({@link InsightVisibility}, ADR-0046 §9): lista, chips, destaques, relacionados e detalhe usam só os visíveis.
  */
 @Service
 public class InsightQueries {
@@ -60,9 +63,6 @@ public class InsightQueries {
     public static final int RELATED = 3;
     /** Meses fechados antes de P abaixo dos quais, sem insight ativo, a resposta é {@code INSUFFICIENT_HISTORY}. */
     public static final int MIN_HISTORY_MONTHS = InsightRules.MIN_AVERAGE_MONTHS;
-    /** Teto da leitura dos ativos para destaques e relacionados (um Workspace tem dezenas, não milhares). */
-    private static final int VISIBLE_LIMIT = 500;
-
     private final CurrentUserService currentUser;
     private final WorkspaceAccessGuard accessGuard;
     private final InsightStore store;
@@ -72,11 +72,12 @@ public class InsightQueries {
     private final OverviewReadModel overview;
     private final TransactionRepository transactions;
     private final InsightInputLoader loader;
+    private final InsightVisibility visibility;
 
     public InsightQueries(CurrentUserService currentUser, WorkspaceAccessGuard accessGuard, InsightStore store,
                           GetInsightsStatus status, AnalyticsReadModel analytics, HealthSnapshotReader health,
                           OverviewReadModel overview, TransactionRepository transactions,
-                          InsightInputLoader loader) {
+                          InsightInputLoader loader, InsightVisibility visibility) {
         this.currentUser = currentUser;
         this.accessGuard = accessGuard;
         this.store = store;
@@ -86,8 +87,8 @@ public class InsightQueries {
         this.overview = overview;
         this.transactions = transactions;
         this.loader = loader;
+        this.visibility = visibility;
     }
-
 
     @Transactional
     public InsightViews.Page list(UUID workspaceId, String importance, String type, String state, Integer page,
@@ -107,21 +108,61 @@ public class InsightQueries {
 
         InsightsFreshness freshness = status.freshness(id);
         EvaluationPeriod period = EvaluationPeriod.of(loader.today());
-        InsightStore.ChipCounts counts = store.activeCounts(id, InsightRules.ALGORITHM_VERSION);
-        List<Insight> items = store.findPage(id, InsightRules.ALGORITHM_VERSION, statusFilter, importanceFilter,
-                typeFilter, Math.multiplyExact(pageNumber, size), size);
-        long total = store.count(id, InsightRules.ALGORITHM_VERSION, statusFilter, importanceFilter, typeFilter);
+        InsightsAllowance allowance = visibility.allowance(id);
+        int offset = Math.multiplyExact(pageNumber, size);
+        if (allowance.full()) {
+            InsightStore.ChipCounts counts = store.activeCounts(id, InsightRules.ALGORITHM_VERSION);
+            List<Insight> items = store.findPage(id, InsightRules.ALGORITHM_VERSION, statusFilter,
+                    importanceFilter, typeFilter, offset, size);
+            long total = store.count(id, InsightRules.ALGORITHM_VERSION, statusFilter, importanceFilter, typeFilter);
+            return new InsightViews.Page(dataState(id, period, counts.all()), freshness, period(period), counts,
+                    items, pageNumber, size, total, InsightViews.Visibility.unlimited(counts.all()));
+        }
+
+        // Plano com corte: os ativos visíveis saem da lista inteira, antes dos filtros e da paginação (ADR-0046 §9).
+        List<Insight> actives = visibility.actives(id);
+        List<Insight> shown = InsightVisibility.select(actives, allowance);
+        InsightStore.ChipCounts counts = chipCounts(shown);
+        InsightViews.Visibility cut = new InsightViews.Visibility(true, shown.size(), actives.size() - shown.size(),
+                InsightVisibility.REQUIRED_PLAN);
+        List<Insight> items;
+        long total;
+        if (statusFilter == InsightStatus.ACTIVE) {
+            List<Insight> filtered = shown.stream()
+                    .filter(i -> importanceFilter == null || i.importance() == importanceFilter)
+                    .filter(i -> typeFilter == null || i.type() == typeFilter)
+                    .toList();
+            total = filtered.size();
+            items = filtered.stream().skip(offset).limit(size).toList();
+        } else {
+            // Dispensados não são cortados: no Free só um insight visível podia ser dispensado.
+            items = store.findPage(id, InsightRules.ALGORITHM_VERSION, statusFilter, importanceFilter, typeFilter,
+                    offset, size);
+            total = store.count(id, InsightRules.ALGORITHM_VERSION, statusFilter, importanceFilter, typeFilter);
+        }
         return new InsightViews.Page(dataState(id, period, counts.all()), freshness, period(period), counts, items,
-                pageNumber, size, total);
+                pageNumber, size, total, cut);
     }
+
+    private static InsightStore.ChipCounts chipCounts(List<Insight> shown) {
+        return new InsightStore.ChipCounts(shown.size(),
+                shown.stream().filter(i -> i.importance() == Importance.IMPORTANT).count(),
+                shown.stream().filter(i -> i.type() == InsightType.SPENDING).count(),
+                shown.stream().filter(i -> i.type() == InsightType.INCOME).count(),
+                shown.stream().filter(i -> i.type() == InsightType.HEALTH).count(),
+                shown.stream().filter(i -> i.type() == InsightType.CARDS).count());
+    }
+
 
     @Transactional
     public InsightViews.Detail detail(UUID workspaceId, UUID insightId) {
         WorkspaceId id = authorize(workspaceId);
         Insight insight = store.findById(id, insightId).orElseThrow(InsightNotFoundException::new);
+        InsightVisibility.Exposure exposure = visibility.exposure(id);
+        visibility.requireVisible(insight, exposure);
         InsightsFreshness freshness = status.freshness(id);
         LocalDate today = loader.today();
-        List<Insight> related = visible(id).stream()
+        List<Insight> related = exposure.visible().stream()
                 .filter(other -> !other.id().equals(insight.id()) && related(insight, other))
                 .limit(RELATED)
                 .toList();
@@ -222,9 +263,9 @@ public class InsightQueries {
         return overview.dataSources(id, OverviewPeriod.resolve(PeriodType.CUSTOM, from.get(), to.get(), today));
     }
 
+    /** Os ativos que o plano do Workspace deixa ver, na ordem da lista (ADR-0046 §9); uma leitura do plano. */
     private List<Insight> visible(WorkspaceId id) {
-        return store.findPage(id, InsightRules.ALGORITHM_VERSION, InsightStatus.ACTIVE, null, null, 0,
-                VISIBLE_LIMIT);
+        return visibility.visible(id);
     }
 
     /** {@code NO_DATA} sem lançamento; {@code INSUFFICIENT_HISTORY} sem insight ativo e com menos de 2 meses antes de P. */

@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Configuração do Copilot (ADR-0039). O provedor padrão é o simulado; o real exige {@code ANTHROPIC_API_KEY} vinda de
- * variável de ambiente ou secret. Modelos, preços e limites ficam aqui, nunca no código.
+ * variável de ambiente ou secret. Modelos e preços ficam aqui, nunca no código; os limites vêm dos entitlements do plano (ADR-0046 §8).
  */
 @ConfigurationProperties("shf.copilot")
 public record CopilotProperties(
@@ -21,7 +21,6 @@ public record CopilotProperties(
         @DefaultValue Anthropic anthropic,
         @DefaultValue Simulated simulated,
         @DefaultValue Resilience resilience,
-        @DefaultValue Limits limits,
         @DefaultValue Pricing pricing) {
 
     public record Models(
@@ -66,15 +65,6 @@ public record CopilotProperties(
             @DefaultValue("30s") Duration openStateDuration,
             @DefaultValue("1") int halfOpenCalls,
             @DefaultValue("16") int maxConcurrentCalls) {
-    }
-
-    /** Provisórios até o M12 (ADR-0039 §10). */
-    public record Limits(
-            @DefaultValue("10") int dailyQuestions,
-            @DefaultValue("100") int monthlyQuestions,
-            @DefaultValue("1000000") long monthlyInputTokens,
-            @DefaultValue("3") int bucketCapacity,
-            @DefaultValue("20s") Duration refillInterval) {
     }
 
     public record Pricing(@DefaultValue("unpriced") String version, @DefaultValue List<Price> models) {

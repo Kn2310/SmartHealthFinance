@@ -9,6 +9,7 @@ import com.smarthealthfinance.copilot.application.port.RateLimiter;
 import com.smarthealthfinance.copilot.domain.enums.AdmissionCode;
 import com.smarthealthfinance.copilot.domain.enums.AiOutcome;
 import com.smarthealthfinance.copilot.domain.enums.AiRequestType;
+import com.smarthealthfinance.copilot.domain.enums.QuotaWindow;
 import com.smarthealthfinance.copilot.domain.model.AiUsage;
 import com.smarthealthfinance.copilot.domain.model.CopilotLimits;
 import com.smarthealthfinance.copilot.domain.model.EntryContext;
@@ -22,6 +23,11 @@ import com.smarthealthfinance.identity.application.service.CurrentUserService;
 import com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard;
 import com.smarthealthfinance.identity.domain.model.User;
 import com.smarthealthfinance.identity.domain.model.Workspace;
+import com.smarthealthfinance.monetization.domain.enums.Plan;
+import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
+import com.smarthealthfinance.monetization.domain.valueobject.CopilotAllowance;
+import com.smarthealthfinance.monetization.domain.valueobject.Entitlements;
+import com.smarthealthfinance.monetization.domain.valueobject.InsightsAllowance;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +47,10 @@ import static com.smarthealthfinance.identity.IdentityFixtures.personalWorkspace
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Portão do Copilot (ADR-0039 §10, §13): Workspace → ligado → consentimento → rate limit → quotas. */
+/**
+ * Portão do Copilot (ADR-0039 §10, §13; ADR-0046 §8): Workspace → ligado → entitlement do plano → consentimento →
+ * rate limit → quotas, com os limites do plano.
+ */
 class CopilotAdmissionTest {
 
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
@@ -61,6 +70,11 @@ class CopilotAdmissionTest {
     private final List<String> rateCalls = new ArrayList<>();
     private final List<EntryContext> verified = new ArrayList<>();
     private boolean contextExists = true;
+    /** O plano do Workspace; nulo = Free (sem Copilot). */
+    private CopilotAllowance allowance = new CopilotAllowance(10, 100, 1_000_000, 3);
+    private Plan plan = Plan.PLUS;
+    private boolean readerFails = false;
+    private final List<String> consentCalls = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -73,9 +87,11 @@ class CopilotAdmissionTest {
     private CopilotAdmission admission(CopilotLimits limits) {
         CurrentUserService current = new CurrentUserService(
                 () -> new AuthenticatedIdentity(acting.externalIdentity(), acting.email().value(), null, null), users);
-        return new CopilotAdmission(current, new WorkspaceAccessGuard(workspaces),
-                (workspace, user, purpose) -> purpose == ConsentPurpose.COPILOT_DATA_USE && consentActive
-                        && user.equals(ana.id()),
+        return new CopilotAdmission(current, new WorkspaceAccessGuard(workspaces), this::entitlements,
+                (workspace, user, purpose) -> {
+                    consentCalls.add(purpose.name());
+                    return purpose == ConsentPurpose.COPILOT_DATA_USE && consentActive && user.equals(ana.id());
+                },
                 new EntryContextResolver() {
                     @Override
                     public void verify(UUID workspaceId, EntryContext context) {
@@ -97,8 +113,18 @@ class CopilotAdmissionTest {
                 new QuotaUsage(ledger, limits, Clock.fixed(NOW, ZoneOffset.UTC)), limits, meters);
     }
 
-    private static CopilotLimits limits(int daily, int monthly, long tokens) {
-        return new CopilotLimits(true, SAO_PAULO, daily, monthly, tokens, 3, Duration.ofSeconds(20));
+    private Entitlements entitlements(com.smarthealthfinance.identity.domain.valueobject.WorkspaceId workspace) {
+        if (readerFails) {
+            throw new IllegalStateException("monetization down");
+        }
+        return new Entitlements(plan, plan == Plan.FREE ? null : SubscriptionStatus.ACTIVE, "plans-v1", true,
+                allowance, plan == Plan.FREE ? InsightsAllowance.limited(3, 1) : InsightsAllowance.unlimited(), false);
+    }
+
+    /** Define a quota do plano (rate limit 3 por minuto) e devolve a configuração fixa do Copilot. */
+    private CopilotLimits limits(int daily, int monthly, long tokens) {
+        allowance = new CopilotAllowance(daily, monthly, tokens, 3);
+        return new CopilotLimits(true, SAO_PAULO);
     }
 
     private Admission admit(CopilotLimits limits) {
@@ -133,8 +159,7 @@ class CopilotAdmissionTest {
 
     @Test
     void disabledCopilotIsUnavailableWithoutTouchingTheBucket() {
-        Admission result = admission(new CopilotLimits(false, SAO_PAULO, 10, 100, 1_000_000, 3,
-                Duration.ofSeconds(20))).admit(anasWorkspace.id().value());
+        Admission result = admission(new CopilotLimits(false, SAO_PAULO)).admit(anasWorkspace.id().value());
 
         assertThat(result.code()).isEqualTo(AdmissionCode.UNAVAILABLE);
         assertThat(rateCalls).isEmpty();
@@ -181,7 +206,7 @@ class CopilotAdmissionTest {
         question(Instant.parse("2026-11-10T12:00:00Z"), 10);
 
         QuotaUsage.Snapshot snapshot = new QuotaUsage(ledger, limits(10, 100, 1_000_000),
-                Clock.fixed(NOW, ZoneOffset.UTC)).questions(anasWorkspace.id());
+                Clock.fixed(NOW, ZoneOffset.UTC)).questions(anasWorkspace.id(), allowance);
 
         assertThat(snapshot.month().used()).isEqualTo(2);
         assertThat(snapshot.day().used()).isEqualTo(1);
@@ -250,5 +275,56 @@ class CopilotAdmissionTest {
                 AiOutcome.OK, Instant.parse("2026-11-15T12:00:00Z")));
 
         assertThat(admit(limits(1, 100, 1_000_000)).code()).isEqualTo(AdmissionCode.ADMITTED);
+    }
+    @Test
+    void freePlanIsDeniedBeforeConsentAndNothingElseRuns() {
+        plan = Plan.FREE;
+        allowance = null;
+
+        Admission result = admission(new CopilotLimits(true, SAO_PAULO)).admit(anasWorkspace.id().value());
+
+        assertThat(result.code()).isEqualTo(AdmissionCode.ENTITLEMENT_REQUIRED);
+        assertThat(consentCalls).as("o paywall vem antes do pedido de consentimento").isEmpty();
+        assertThat(rateCalls).isEmpty();
+        assertThat(meters.counter("shf.entitlement.denied", "entitlement", "COPILOT").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void entitlementReadFailureClosesTheCopilot() {
+        readerFails = true;
+
+        Admission result = admit(limits(10, 100, 1_000_000));
+
+        assertThat(result.code()).isEqualTo(AdmissionCode.UNAVAILABLE);
+        assertThat(consentCalls).isEmpty();
+        assertThat(rateCalls).isEmpty();
+        assertThat(meters.counter("shf.entitlement.read.failed", "consumer", "COPILOT").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void rateLimitFollowsThePlan() {
+        admit(limits(10, 100, 1_000_000));
+        plan = Plan.PRO;
+        allowance = new CopilotAllowance(50, 500, 5_000_000, 6);
+        admission(new CopilotLimits(true, SAO_PAULO)).admit(anasWorkspace.id().value());
+
+        assertThat(rateCalls).containsExactly("3/PT20S", "6/PT10S");
+    }
+
+    @Test
+    void quotaDenialNamesTheExhaustedWindowAndThePlan() {
+        question(Instant.parse("2026-11-10T12:00:00Z"), 1_000);
+
+        assertWindow(admit(limits(10, 1, 1_000_000)), QuotaWindow.MONTH, "2026-12-01T03:00:00Z");
+        assertWindow(admit(limits(10, 100, 1_000)), QuotaWindow.TOKENS, "2026-12-01T03:00:00Z");
+        question(Instant.parse("2026-11-15T12:00:00Z"), 1);
+        assertWindow(admit(limits(1, 100, 1_000_000)), QuotaWindow.DAY, "2026-11-16T03:00:00Z");
+    }
+
+    private static void assertWindow(Admission result, QuotaWindow window, String resetsAt) {
+        assertThat(result.code()).isEqualTo(AdmissionCode.QUOTA_EXCEEDED);
+        assertThat(result.window()).isEqualTo(window);
+        assertThat(result.plan()).isEqualTo("PLUS");
+        assertThat(result.resetsAtValue()).contains(Instant.parse(resetsAt));
     }
 }

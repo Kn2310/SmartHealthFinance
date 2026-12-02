@@ -40,6 +40,8 @@ public final class IdentityTables {
 		jdbc.update("delete from copilot_messages");
 		jdbc.update("delete from copilot_conversations");
 		jdbc.update("delete from ai_usage");
+		jdbc.update("delete from subscription_audit");
+		jdbc.update("delete from subscriptions");
 		jdbc.update("delete from consent_audit");
 		jdbc.update("delete from consents");
 		jdbc.update("delete from goals");

@@ -27,8 +27,26 @@ public final class InsightViews {
     /** Período avaliado P das respostas. */
     public record Period(YearMonth month, boolean partial) {}
 
+    /**
+     * O corte do plano sobre os ativos (ADR-0046 §9). {@code limited}: o plano mostra só parte; {@code visible} e
+     * {@code hidden} somam os ativos; {@code requiredPlan} só quando há corte ({@code PLUS}).
+     */
+    public record Visibility(boolean limited, long visible, long hidden, String requiredPlan) {
+
+        public static Visibility unlimited(long visible) {
+            return new Visibility(false, visible, 0, null);
+        }
+    }
+
     public record Page(DataState state, InsightsFreshness freshness, Period period, InsightStore.ChipCounts counts,
-                       List<Insight> items, int page, int pageSize, long totalItems) {}
+                       List<Insight> items, int page, int pageSize, long totalItems, Visibility visibility) {
+
+        /** Sem corte do plano. */
+        public Page(DataState state, InsightsFreshness freshness, Period period, InsightStore.ChipCounts counts,
+                    List<Insight> items, int page, int pageSize, long totalItems) {
+            this(state, freshness, period, counts, items, page, pageSize, totalItems, Visibility.unlimited(counts.all()));
+        }
+    }
 
     /**
      * @param related     até 3 insights ativos ligados a este

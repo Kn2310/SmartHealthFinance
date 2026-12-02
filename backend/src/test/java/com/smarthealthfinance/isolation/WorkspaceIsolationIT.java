@@ -91,6 +91,7 @@ class WorkspaceIsolationIT extends IntegrationTest {
     private static final String GOALS = WORKSPACE_SCOPE + "/goals";
     private static final String GOAL = GOALS + "/{goalId}";
     private static final String CONSENTS = WORKSPACE_SCOPE + "/consents";
+    private static final String SUBSCRIPTION = WORKSPACE_SCOPE + "/subscription";
     private static final String COPILOT = WORKSPACE_SCOPE + "/copilot";
     private static final String COPILOT_QUESTIONS = COPILOT + "/questions";
     private static final String COPILOT_CONVERSATIONS = COPILOT + "/conversations";
@@ -307,6 +308,9 @@ class WorkspaceIsolationIT extends IntegrationTest {
                     json(f -> """
                             {"granted": false}
                             """)),
+
+            op("subscription: consultar", HttpMethod.GET, SUBSCRIPTION, f -> new Object[0], NONE),
+            op("subscription: iniciar trial", HttpMethod.POST, SUBSCRIPTION + "/trial", f -> new Object[0], NONE),
 
             op("copilot: perguntar", HttpMethod.POST, COPILOT_QUESTIONS, f -> new Object[0],
                     idempotent(json(f -> COPILOT_QUESTION_JSON))),
@@ -886,7 +890,7 @@ class WorkspaceIsolationIT extends IntegrationTest {
                         "outbox_events", "processed_events", "health_workspaces", "health_snapshots", "forecast_workspaces",
                         "forecast_snapshots", "forecast_recurring_series", "forecast_month_outcomes",
                         "insights_workspaces", "insights", "credit_cards", "card_invoices", "card_installments",
-                        "goals", "consents", "consent_audit", "ai_usage", "copilot_conversations", "copilot_messages",
+                        "goals", "consents", "consent_audit", "subscriptions", "subscription_audit", "ai_usage", "copilot_conversations", "copilot_messages",
                         "copilot_feedback")
                 .map(table -> table + "=" + jdbc.queryForObject(
                         "select coalesce(string_agg(t::text, '|' order by t::text), '') from " + table + " t",

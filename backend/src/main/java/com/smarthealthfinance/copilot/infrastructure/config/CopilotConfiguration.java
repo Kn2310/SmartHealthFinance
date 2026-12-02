@@ -42,7 +42,7 @@ import java.util.Locale;
 
 /**
  * Monta o AI Gateway (ADR-0039 §1, §2, §10): escolhe o provedor (simulado por padrão), aplica o Resilience4j e expõe a
- * tabela de preços e os limites ao núcleo de aplicação. Provedor real sem chave falha na inicialização, sem mostrar
+ * tabela de preços e o fuso e a chave de liga/desliga ao núcleo de aplicação. Provedor real sem chave falha na inicialização, sem mostrar
  * nenhum valor.
  */
 @Configuration
@@ -59,10 +59,7 @@ class CopilotConfiguration {
 
     @Bean
     CopilotLimits copilotLimits(CopilotProperties properties) {
-        CopilotProperties.Limits limits = properties.limits();
-        return new CopilotLimits(properties.enabled(), properties.zone(), limits.dailyQuestions(),
-                limits.monthlyQuestions(), limits.monthlyInputTokens(), limits.bucketCapacity(),
-                limits.refillInterval());
+        return new CopilotLimits(properties.enabled(), properties.zone());
     }
 
     @Bean

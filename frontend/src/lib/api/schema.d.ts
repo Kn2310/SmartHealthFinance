@@ -271,7 +271,10 @@ export interface components {
       page: number
       pageSize: number
       totalItems: number
+      visibility: components['schemas']['InsightVisibilityDto']
     }
+    /** O corte do plano sobre os ativos (ADR-0046 §9): `visible` + `hidden` = ativos. */
+    InsightVisibilityDto: { limited: boolean; visible: number; hidden: number; requiredPlan: 'PLUS' | null }
     InsightRecommendationDto: { title: string; text: string }
     /** `value` decimal na unidade de `kind`; dinheiro com as casas da moeda. */
     InsightFigureDto: { code: string; label: string; kind: InsightFigureKind; value: string; from: string; to: string }
@@ -1247,8 +1250,39 @@ export interface components {
       day: components['schemas']['CopilotUsageWindow']
       dataScope: components['schemas']['CopilotDataScope'] | null
       provisional: boolean
+      /** Plano que define os limites (ADR-0046 §8); no FREE os limites são 0. */
+      plan: 'FREE' | 'PLUS' | 'PRO'
     }
     CopilotUsageWindow: { used: number; limit: number; resetsAt: string }
+    /** Limites do Copilot visíveis à pessoa (sem tokens); nulo no plano sem Copilot (ADR-0046 §5). */
+    CopilotEntitlement: { dailyQuestions: number; monthlyQuestions: number; ratePerMinute: number }
+    InsightsEntitlement: { full: boolean; visibleLimit: number | null; riskAlertBonus: number | null }
+    PlanEntitlements: {
+      copilot: components['schemas']['CopilotEntitlement'] | null
+      insights: components['schemas']['InsightsEntitlement']
+      openFinance: boolean
+    }
+    SubscriptionTrial: { available: boolean; days: number }
+    /** Plano efetivo do Workspace (ADR-0046 §5); o Free não tem assinatura (`status` nulo). */
+    SubscriptionView: {
+      plan: 'FREE' | 'PLUS' | 'PRO'
+      status: 'TRIALING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELED' | null
+      currentPeriodEnd: string | null
+      graceEndsAt: string | null
+      cancelAtPeriodEnd: boolean
+      pendingPlan: 'PLUS' | null
+      trial: components['schemas']['SubscriptionTrial']
+      entitlements: components['schemas']['PlanEntitlements']
+      catalogVersion: string
+      provisional: boolean
+    }
+    PlanDescription: {
+      plan: 'FREE' | 'PLUS' | 'PRO'
+      price: MoneyDto
+      trialDays: number | null
+      entitlements: components['schemas']['PlanEntitlements']
+    }
+    PlanCatalog: { version: string; provisional: boolean; plans: components['schemas']['PlanDescription'][] }
     CopilotDataScope: { from: string; to: string }
     CopilotConversationSummary: {
       id: string
@@ -2179,6 +2213,36 @@ export interface paths {
       responses: { 201: { content: { 'application/json': components['schemas']['GoalResponse'] } } } & GoalErrors
     }
   }
+  '/api/v1/plans': {
+    get: {
+      responses: {
+        200: { content: { 'application/json': components['schemas']['PlanCatalog'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/subscription': {
+    get: {
+      parameters: { path: { workspaceId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/subscription/trial': {
+    post: {
+      parameters: { path: { workspaceId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        201: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
   '/api/v1/workspaces/{workspaceId}/consents': {
     get: {
       parameters: { path: { workspaceId: string } }
@@ -2224,6 +2288,7 @@ export interface paths {
       responses: {
         200: { content: { 'application/json': components['schemas']['CopilotUsage'] } }
         404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
       }
     }
   }

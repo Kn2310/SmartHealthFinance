@@ -168,6 +168,10 @@ D3, D6, D8 e D10 são sempre Informativos.
 **Ordenação:** importância → **prioridade** = arredondar(0,6 · I + 0,4 · Rv) (inteiro, HALF_EVEN), desc → confiança
 (alta primeiro) → `updatedAt` desc → fingerprint. É a mesma ordem da lista, da Home e de um futuro corte do plano Free.
 
+**Adendo (2026-11-26, ADR-0045 §3 e ADR-0046 §9, aprovado pelo usuário):** o corte do Free deixa de ser futuro. No
+Free, a leitura mostra os 3 primeiros ativos nesta ordem e, se nenhum deles for alerta de risco, também o primeiro alerta
+de risco da lista (D14 vencida ou D15). A ordem, a pontuação, a importância e a geração não mudam.
+
 ### 4. Arredondamento dos textos
 
 - Percentual do título: inteiro, HALF_EVEN, calculado da razão exata (Δ ÷ base × 100), não do percentual de 1 casa.

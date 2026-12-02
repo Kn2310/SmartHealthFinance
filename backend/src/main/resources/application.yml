@@ -63,6 +63,13 @@ shf:
   overview:
     # Fuso que define "hoje" no Overview (ADR-0006); o Workspace ainda não tem fuso próprio.
     zone: ${OVERVIEW_ZONE:America/Sao_Paulo}
+  # Monetização (ADR-0045, ADR-0046). enforcement=false é a transição até a UI da Parte D (ADR-0046 §12): o Workspace
+  # sem assinatura vigente recebe os entitlements do Plus. Ligado, vale o Free implícito do ADR-0045.
+  monetization:
+    enforcement: ${MONETIZATION_ENFORCEMENT:false}
+    # Expiração horária das assinaturas vencidas (fuso de shf.overview.zone).
+    expiry:
+      cron: "0 5 * * * *"
   security:
     cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:}
     public-api-docs: false
@@ -183,13 +190,6 @@ shf:
       open-state-duration: 30s
       half-open-calls: 1
       max-concurrent-calls: 16
-    # Provisórios até o M12 (ADR-0039 §10): por Workspace; rate limit por pessoa.
-    limits:
-      daily-questions: 10
-      monthly-questions: 100
-      monthly-input-tokens: 1000000
-      bucket-capacity: 3
-      refill-interval: 20s
     # USD por milhão de tokens, da página oficial de preços em 2026-11-10 (runbook: como atualizar).
     pricing:
       version: pricing-2026-11

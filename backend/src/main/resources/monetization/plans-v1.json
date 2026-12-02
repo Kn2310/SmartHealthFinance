@@ -1,0 +1,26 @@
+{
+  "version": "plans-v1",
+  "provisional": true,
+  "currency": "BRL",
+  "plans": {
+    "FREE": {
+      "price": "0.00",
+      "copilot": null,
+      "insights": { "full": false, "visibleLimit": 3, "riskAlertBonus": 1 },
+      "openFinance": false
+    },
+    "PLUS": {
+      "price": "29.90",
+      "trialDays": 10,
+      "copilot": { "dailyQuestions": 10, "monthlyQuestions": 100, "monthlyInputTokens": 1000000, "ratePerMinute": 3 },
+      "insights": { "full": true },
+      "openFinance": false
+    },
+    "PRO": {
+      "price": "79.90",
+      "copilot": { "dailyQuestions": 50, "monthlyQuestions": 500, "monthlyInputTokens": 5000000, "ratePerMinute": 6 },
+      "insights": { "full": true },
+      "openFinance": false
+    }
+  }
+}

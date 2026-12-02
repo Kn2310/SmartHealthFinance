@@ -104,13 +104,26 @@ public final class InsightResponses {
     public record InsightListResponse(UUID workspaceId, String algorithmVersion, String state,
                                       InsightsFreshnessDto freshness, InsightPeriodDto period,
                                       InsightCountsDto counts, List<InsightItemDto> items, int page, int pageSize,
-                                      long totalItems) {
+                                      long totalItems, InsightVisibilityDto visibility) {
 
         public static InsightListResponse from(UUID workspaceId, InsightViews.Page page) {
             return new InsightListResponse(workspaceId, InsightRules.ALGORITHM_VERSION, page.state().name(),
                     InsightsFreshnessDto.of(page.freshness()), InsightResponses.period(page.period()),
                     InsightCountsDto.of(page.counts()), page.items().stream().map(InsightItemDto::of).toList(),
-                    page.page(), page.pageSize(), page.totalItems());
+                    page.page(), page.pageSize(), page.totalItems(), InsightVisibilityDto.of(page.visibility()));
+        }
+    }
+
+    /**
+     * O corte do plano sobre os insights ativos (ADR-0046 §9): {@code visible} + {@code hidden} = ativos.
+     *
+     * @param requiredPlan o plano que mostra todos ({@code PLUS}); nulo sem corte
+     */
+    public record InsightVisibilityDto(boolean limited, long visible, long hidden, String requiredPlan) {
+
+        static InsightVisibilityDto of(InsightViews.Visibility visibility) {
+            return new InsightVisibilityDto(visibility.limited(), visibility.visible(), visibility.hidden(),
+                    visibility.requiredPlan());
         }
     }
 
