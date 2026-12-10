@@ -70,6 +70,36 @@ shf:
     # Expiração horária das assinaturas vencidas (fuso de shf.overview.zone).
     expiry:
       cron: "0 5 * * * *"
+  # Billing (ADR-0047). O provedor padrão é o simulado (CI, testes, local sem chaves). O da Stripe só com
+  # BILLING_PROVIDER=stripe e as chaves de TESTE vindas do ambiente (nunca versionadas; roteiro: docs/runbooks/billing-sandbox.md).
+  billing:
+    provider: ${BILLING_PROVIDER:simulated}
+    # Base das URLs de volta do checkout e do portal: sempre montadas aqui, nunca recebidas do browser.
+    app-base-url: ${APP_BASE_URL:http://localhost:3000}
+    # Tela de retorno; o caminho definitivo é da Parte D (ADR-0047 §5.3).
+    return-path: /profile/plan
+    # Menor antecedência aceita pela Stripe para o fim do trial (ADR-0047 §5.2); com menos, a cobrança é imediata.
+    min-trial-end: 48h
+    webhook:
+      # Tolerância contra replay do Stripe-Signature (padrão da Stripe).
+      tolerance: 5m
+      max-attempts: 10
+      interval-ms: 5000
+    reconciliation:
+      cron: "0 35 * * * *"
+    jobs:
+      enabled: true
+      purge-cron: "0 40 3 * * *"
+    simulated:
+      # Vazio: um segredo aleatório a cada subida. true: a sessão simulada já nasce paga (fluxo local sem Stripe).
+      webhook-secret: ""
+      auto-pay: false
+    stripe:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      price-plus: ${STRIPE_PRICE_PLUS:}
+      price-pro: ${STRIPE_PRICE_PRO:}
+      timeout: 10s
   security:
     cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:}
     public-api-docs: false

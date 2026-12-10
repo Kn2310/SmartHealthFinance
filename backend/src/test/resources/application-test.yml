@@ -20,6 +20,11 @@ spring:
           issuer-uri: http://issuer.test/realms/smart-health-finance
 
 shf:
+  # Billing nos testes: simulado (padrão). Os jobs ficam desligados: os testes chamam os casos de uso direto, sem o
+  # job de 5 s competindo com as asserções (ADR-0047 §6.4).
+  billing:
+    jobs:
+      enabled: false
   security:
     cors-allowed-origins: http://localhost:3000
     # Spec servido só para o snapshot do contrato (OpenApiContractIT, ADR-0010).
