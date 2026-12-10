@@ -14,6 +14,7 @@ import com.smarthealthfinance.shared.domain.Money;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -309,9 +310,10 @@ public class Subscription {
      * <ul>
      *   <li>EXPIRED é terminal: nada muda;</li>
      *   <li>o fim no provedor expira na hora, mesmo antes do prazo local;</li>
-     *   <li>um salto que o ciclo de vida não tem (TRIALING para PAST_DUE ou CANCELED, PAST_DUE para CANCELED) passa
-     *       por ACTIVE, que é o que de fato aconteceu entre os dois estados;</li>
-     *   <li>voltar a TRIALING não existe: lança {@link InvalidSubscriptionTransitionException}.</li>
+     *   <li>só vale uma transição do ciclo de vida: um salto que ele não tem (TRIALING para PAST_DUE, PAST_DUE para
+     *       CANCELED) lança {@link InvalidSubscriptionTransitionException}; quem aplica o estado do provedor o decompõe
+     *       antes, por {@link #stepsTo}, em transições por ACTIVE, cada uma auditada;</li>
+     *   <li>voltar a TRIALING só existe a partir de CANCELED (retomar um cancelamento feito durante o trial).</li>
      * </ul>
      * A carência nasce na primeira vez que se vê o PAST_DUE: {@code now} mais {@link #GRACE_PERIOD}.
      */
@@ -333,8 +335,8 @@ public class Subscription {
             touch(now);
             return new SubscriptionChange(true, beforeStatus, beforePlan, beforePending);
         }
-        if (target == SubscriptionStatus.TRIALING && status != SubscriptionStatus.TRIALING) {
-            throw new InvalidSubscriptionTransitionException(status, "syncToTrialing");
+        if (!stepsTo(target).isEmpty() || !allowedDirectly(status, target)) {
+            throw new InvalidSubscriptionTransitionException(status, "syncTo" + target);
         }
         if (!terms.periodEnd().isAfter(terms.periodStart())) {
             throw new IllegalArgumentException("period must end after it starts");
@@ -373,6 +375,29 @@ public class Subscription {
         graceEndsAt = newGrace;
         touch(now);
         return new SubscriptionChange(true, beforeStatus, beforePlan, beforePending);
+    }
+
+    /**
+     * Os estados intermediários até {@code target} quando o provedor saltou um passo do ciclo de vida: de TRIALING para
+     * PAST_DUE e de PAST_DUE para CANCELED, o que de fato aconteceu passa por ACTIVE. Vazio nos demais casos.
+     */
+    public List<SubscriptionStatus> stepsTo(SubscriptionStatus target) {
+        boolean jump = (status == SubscriptionStatus.TRIALING && target == SubscriptionStatus.PAST_DUE)
+                || (status == SubscriptionStatus.PAST_DUE && target == SubscriptionStatus.CANCELED);
+        return jump ? List.of(SubscriptionStatus.ACTIVE) : List.of();
+    }
+
+    private static boolean allowedDirectly(SubscriptionStatus from, SubscriptionStatus to) {
+        if (from == to) {
+            return true;
+        }
+        return switch (from) {
+            case TRIALING -> to == SubscriptionStatus.ACTIVE || to == SubscriptionStatus.CANCELED;
+            case ACTIVE -> to == SubscriptionStatus.PAST_DUE || to == SubscriptionStatus.CANCELED;
+            case PAST_DUE -> to == SubscriptionStatus.ACTIVE;
+            case CANCELED -> to == SubscriptionStatus.ACTIVE || to == SubscriptionStatus.TRIALING;
+            case EXPIRED -> false;
+        };
     }
 
     /** Fim do direito: o fim do ciclo (TRIALING, CANCELED) ou da carência (PAST_DUE); sem prazo no ACTIVE/EXPIRED. */

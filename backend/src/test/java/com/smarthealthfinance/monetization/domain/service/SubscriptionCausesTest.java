@@ -66,6 +66,23 @@ class SubscriptionCausesTest {
 	}
 
 	@Test
+	void aCancellationIsNeverReportedAsRecoveredPayment() {
+		Subscription canceled = provider(SubscriptionStatus.CANCELED, Plan.PLUS, null);
+		SubscriptionChange fromPastDue = new SubscriptionChange(true, SubscriptionStatus.PAST_DUE, Plan.PLUS, null);
+
+		assertThat(SubscriptionCauses.forProviderChange(fromPastDue, canceled))
+				.isEqualTo(SubscriptionCause.CANCEL_REQUESTED);
+	}
+
+	@Test
+	void resumingACanceledTrialIsResumed() {
+		Subscription row = provider(SubscriptionStatus.TRIALING, Plan.PLUS, null);
+		SubscriptionChange fromCanceled = new SubscriptionChange(true, SubscriptionStatus.CANCELED, Plan.PLUS, null);
+
+		assertThat(SubscriptionCauses.forProviderChange(fromCanceled, row)).isEqualTo(SubscriptionCause.RESUMED);
+	}
+
+	@Test
 	void upgradeAndScheduledDowngrade() {
 		Subscription plus = provider(SubscriptionStatus.ACTIVE, Plan.PLUS, null);
 		assertThat(cause(plus, terms(SubscriptionStatus.ACTIVE, Plan.PRO, false, null)))

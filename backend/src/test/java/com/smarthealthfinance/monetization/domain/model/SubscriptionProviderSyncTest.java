@@ -123,21 +123,42 @@ class SubscriptionProviderSyncTest {
 	}
 
 	@Test
-	void jumpsTheLifecycleDoesNotHaveGoThroughActive() {
-		Subscription trialingThenFails = started(SubscriptionStatus.TRIALING, Plan.PLUS);
-		trialingThenFails.syncWithProvider(terms(SubscriptionStatus.PAST_DUE, Plan.PLUS, false, null), NOW);
-		assertThat(trialingThenFails.status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+	void jumpsTheLifecycleDoesNotHaveAreRefusedAndDecomposedThroughActive() {
+		Subscription trialing = started(SubscriptionStatus.TRIALING, Plan.PLUS);
+		assertThat(trialing.stepsTo(SubscriptionStatus.PAST_DUE)).containsExactly(SubscriptionStatus.ACTIVE);
+		assertThatThrownBy(() -> trialing.syncWithProvider(terms(SubscriptionStatus.PAST_DUE, Plan.PLUS, false, null), NOW))
+				.isInstanceOf(InvalidSubscriptionTransitionException.class);
+		assertThat(trialing.status()).isEqualTo(SubscriptionStatus.TRIALING);
 
-		Subscription pastDueThenCanceled = started(SubscriptionStatus.ACTIVE, Plan.PLUS);
-		pastDueThenCanceled.syncWithProvider(terms(SubscriptionStatus.PAST_DUE, Plan.PLUS, false, null), NOW);
-		pastDueThenCanceled.syncWithProvider(terms(SubscriptionStatus.CANCELED, Plan.PLUS, true, null), NOW);
-		assertThat(pastDueThenCanceled.status()).isEqualTo(SubscriptionStatus.CANCELED);
-		assertThat(pastDueThenCanceled.graceEndsAt()).isEmpty();
-		assertThat(pastDueThenCanceled.cancelAtPeriodEnd()).isTrue();
+		Subscription pastDue = started(SubscriptionStatus.ACTIVE, Plan.PLUS);
+		pastDue.syncWithProvider(terms(SubscriptionStatus.PAST_DUE, Plan.PLUS, false, null), NOW);
+		assertThat(pastDue.stepsTo(SubscriptionStatus.CANCELED)).containsExactly(SubscriptionStatus.ACTIVE);
+		assertThatThrownBy(() -> pastDue.syncWithProvider(terms(SubscriptionStatus.CANCELED, Plan.PLUS, true, null), NOW))
+				.isInstanceOf(InvalidSubscriptionTransitionException.class);
+		pastDue.syncWithProvider(terms(SubscriptionStatus.ACTIVE, Plan.PLUS, false, null), NOW);
+		pastDue.syncWithProvider(terms(SubscriptionStatus.CANCELED, Plan.PLUS, true, null), NOW);
+		assertThat(pastDue.status()).isEqualTo(SubscriptionStatus.CANCELED);
+		assertThat(pastDue.graceEndsAt()).isEmpty();
+		assertThat(pastDue.cancelAtPeriodEnd()).isTrue();
+		assertThat(started(SubscriptionStatus.ACTIVE, Plan.PLUS).stepsTo(SubscriptionStatus.PAST_DUE)).isEmpty();
 	}
 
 	@Test
-	void goingBackToTrialingDoesNotExist() {
+	void cancelingDuringTheTrialAndResumingGoesBackToTrialing() {
+		Subscription row = started(SubscriptionStatus.TRIALING, Plan.PLUS);
+
+		row.syncWithProvider(terms(SubscriptionStatus.CANCELED, Plan.PLUS, true, null), NOW);
+		assertThat(row.status()).isEqualTo(SubscriptionStatus.CANCELED);
+		assertThat(row.cancelAtPeriodEnd()).isTrue();
+		assertThat(row.deadline()).contains(END);
+
+		row.syncWithProvider(terms(SubscriptionStatus.TRIALING, Plan.PLUS, false, null), NOW);
+		assertThat(row.status()).isEqualTo(SubscriptionStatus.TRIALING);
+		assertThat(row.cancelAtPeriodEnd()).isFalse();
+	}
+
+	@Test
+	void goingBackToTrialingOnlyExistsFromACanceledTrial() {
 		Subscription row = started(SubscriptionStatus.ACTIVE, Plan.PLUS);
 
 		assertThatThrownBy(() -> row.syncWithProvider(terms(SubscriptionStatus.TRIALING, Plan.PLUS, false, null), NOW))

@@ -63,6 +63,15 @@ public class BillingWebhookEvent {
                 attempts, nextAttemptAt, lastErrorCode, processedAt);
     }
 
+    /**
+     * Reserva o evento para quem o pegou: até {@code until} ninguém mais o vê como devido. Se o processamento morrer no
+     * meio, o evento volta à fila quando a reserva vence (sem coluna nova).
+     */
+    public void lease(Instant until) {
+        requirePending();
+        nextAttemptAt = until;
+    }
+
     public void markProcessed(Instant now) {
         requirePending();
         attempts++;

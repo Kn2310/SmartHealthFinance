@@ -17,7 +17,8 @@ public final class ProviderStateMapping {
 
     public static Optional<SubscriptionStatus> toStatus(ProviderState state, boolean cancelAtPeriodEnd) {
         return switch (state) {
-            case TRIALING -> Optional.of(SubscriptionStatus.TRIALING);
+            // Cancelar durante o trial: o direito vai até o fim do trial (CANCELED); retomar volta a TRIALING.
+            case TRIALING -> Optional.of(cancelAtPeriodEnd ? SubscriptionStatus.CANCELED : SubscriptionStatus.TRIALING);
             case ACTIVE -> Optional.of(cancelAtPeriodEnd ? SubscriptionStatus.CANCELED : SubscriptionStatus.ACTIVE);
             case PAST_DUE -> Optional.of(SubscriptionStatus.PAST_DUE);
             case CANCELED, UNPAID, INCOMPLETE_EXPIRED -> Optional.of(SubscriptionStatus.EXPIRED);

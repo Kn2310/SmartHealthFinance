@@ -23,13 +23,14 @@ public final class SubscriptionCauses {
         if (now == SubscriptionStatus.PAST_DUE && before != SubscriptionStatus.PAST_DUE) {
             return SubscriptionCause.PAYMENT_FAILED;
         }
-        if (before == SubscriptionStatus.PAST_DUE && now != SubscriptionStatus.PAST_DUE) {
-            return SubscriptionCause.PAYMENT_RECOVERED;
-        }
         if (now == SubscriptionStatus.CANCELED && before != SubscriptionStatus.CANCELED) {
             return SubscriptionCause.CANCEL_REQUESTED;
         }
-        if (before == SubscriptionStatus.CANCELED && now == SubscriptionStatus.ACTIVE) {
+        if (before == SubscriptionStatus.PAST_DUE && now == SubscriptionStatus.ACTIVE) {
+            return SubscriptionCause.PAYMENT_RECOVERED;
+        }
+        if (before == SubscriptionStatus.CANCELED
+                && (now == SubscriptionStatus.ACTIVE || now == SubscriptionStatus.TRIALING)) {
             return SubscriptionCause.RESUMED;
         }
         if (after.plan() != change.previousPlan()) {

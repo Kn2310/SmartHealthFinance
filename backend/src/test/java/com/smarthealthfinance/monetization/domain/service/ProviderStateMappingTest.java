@@ -16,7 +16,7 @@ class ProviderStateMappingTest {
 	@ParameterizedTest(name = "{0} (cancelAtPeriodEnd={1}) -> {2}")
 	@CsvSource({
 			"TRIALING,           false, TRIALING",
-			"TRIALING,           true,  TRIALING",
+			"TRIALING,           true,  CANCELED",
 			"ACTIVE,             false, ACTIVE",
 			"ACTIVE,             true,  CANCELED",
 			"PAST_DUE,           false, PAST_DUE",
