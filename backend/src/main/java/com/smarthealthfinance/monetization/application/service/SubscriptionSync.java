@@ -114,6 +114,10 @@ public class SubscriptionSync {
         }
 
         Subscription current = subscriptions.findCurrentForUpdate(workspaceId).orElse(null);
+        if (current != null && current.providerSubscriptionId().filter(snapshot.ref()::equals).isPresent()) {
+            // Corrida: outro pedido criou esta mesma assinatura entre a leitura acima e esta. É a mesma, não conflito.
+            return Optional.of(applyLocked(current, snapshot, null, providerEventId, actor, workspaceId));
+        }
         Plan effectiveBefore = SubscriptionViews.effectivePlan(current, now);
         if (current != null) {
             closeForReplacement(current, actor, providerEventId, now);

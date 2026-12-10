@@ -670,6 +670,14 @@ class BillingApiIT extends IntegrationTest {
 
 	@Test
 	void simultaneousConfirmationsAndTheWebhookCreateExactlyOneSubscription() throws Exception {
+		// A corrida é curta: repete a rodada para pegar a janela entre a leitura e a inserção.
+		for (int round = 0; round < 8; round++) {
+			setUp();
+			raceOnce();
+		}
+	}
+
+	private void raceOnce() throws Exception {
 		String session = sessionOf(checkout(workspace, "PLUS"));
 		simulated.payCheckout(session);
 		post(signedEvent("checkout.session.completed", session));
