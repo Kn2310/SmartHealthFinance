@@ -4,7 +4,9 @@ import com.smarthealthfinance.monetization.application.exception.SubscriptionNot
 import com.smarthealthfinance.monetization.application.port.BillingProvider;
 import com.smarthealthfinance.monetization.application.service.BillingReturnUrls;
 import com.smarthealthfinance.monetization.application.service.SubscriptionAccess;
+import com.smarthealthfinance.monetization.domain.model.Subscription;
 import com.smarthealthfinance.monetization.domain.repository.BillingCustomers;
+import com.smarthealthfinance.monetization.domain.repository.SubscriptionRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -17,13 +19,16 @@ import java.util.UUID;
 public class CreatePaymentMethodSession {
 
     private final SubscriptionAccess access;
+    private final SubscriptionRepository subscriptions;
     private final BillingCustomers customers;
     private final BillingProvider provider;
     private final BillingReturnUrls returnUrls;
 
-    public CreatePaymentMethodSession(SubscriptionAccess access, BillingCustomers customers, BillingProvider provider,
+    public CreatePaymentMethodSession(SubscriptionAccess access, SubscriptionRepository subscriptions,
+                                      BillingCustomers customers, BillingProvider provider,
                                       BillingReturnUrls returnUrls) {
         this.access = access;
+        this.subscriptions = subscriptions;
         this.customers = customers;
         this.provider = provider;
         this.returnUrls = returnUrls;
@@ -35,7 +40,11 @@ public class CreatePaymentMethodSession {
      */
     public String execute(UUID workspaceId) {
         SubscriptionAccess.Member member = access.requireMember(workspaceId);
-        String customerRef = customers.find(member.workspaceId(), provider.code())
+        // O cliente da própria assinatura vale mais que o da tabela de clientes (é o que o provedor de fato cobra).
+        String customerRef = subscriptions.findCurrent(member.workspaceId())
+                .filter(subscription -> subscription.provider().filter(provider.code()::equals).isPresent())
+                .flatMap(Subscription::providerCustomerId)
+                .or(() -> customers.find(member.workspaceId(), provider.code()))
                 .orElseThrow(SubscriptionNotActiveException::new);
         return provider.paymentMethodSession(customerRef, returnUrls.portal());
     }

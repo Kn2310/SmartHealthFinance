@@ -80,6 +80,8 @@ shf:
     return-path: /profile/plan
     # Menor antecedência aceita pela Stripe para o fim do trial (ADR-0047 §5.2); com menos, a cobrança é imediata.
     min-trial-end: 48h
+    # Provedor fora: a assinatura do provedor vencida só expira sem consulta depois deste prazo além do vencimento.
+    expiry-grace-margin: 24h
     webhook:
       # Tolerância contra replay do Stripe-Signature (padrão da Stripe).
       tolerance: 5m

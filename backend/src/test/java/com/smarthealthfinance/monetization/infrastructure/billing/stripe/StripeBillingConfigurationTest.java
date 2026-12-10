@@ -29,7 +29,7 @@ class StripeBillingConfigurationTest {
 	}
 
 	private static BillingProperties properties(String secretKey, String webhookSecret) {
-		return new BillingProperties("stripe", "http://localhost:3000", "/profile/plan", Duration.ofHours(48),
+		return new BillingProperties("stripe", "http://localhost:3000", "/profile/plan", Duration.ofHours(48), Duration.ofHours(24),
 				new BillingProperties.Webhook(Duration.ofMinutes(5), 10, 5000),
 				new BillingProperties.Reconciliation("0 35 * * * *"), new BillingProperties.Jobs(false, "0 40 3 * * *"),
 				new BillingProperties.Simulated("", false),

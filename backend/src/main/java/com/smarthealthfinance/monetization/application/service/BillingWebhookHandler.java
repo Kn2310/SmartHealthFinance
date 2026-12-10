@@ -8,16 +8,14 @@ import com.smarthealthfinance.monetization.domain.model.BillingWebhookEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.util.Set;
 
 /**
  * Trata um evento gravado (ADR-0047 §6.4, §6.5): busca o estado atual no provedor e o aplica, de modo que a ordem e a
- * duplicidade dos eventos não importam. Numa transação própria, para que a falha de um evento não desfaça os outros do
- * lote nem o lock do job.
+ * duplicidade dos eventos não importam. As chamadas HTTP ficam fora de qualquer transação; cada aplicação ao banco é a
+ * transação própria do {@link SubscriptionSync}, então a falha de um evento não desfaz os outros do lote.
  */
 @Service
 public class BillingWebhookHandler {
@@ -58,7 +56,6 @@ public class BillingWebhookHandler {
      * @throws com.smarthealthfinance.monetization.application.exception.BillingSyncException conflito que repetir não
      *         resolve
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Outcome handle(BillingWebhookEvent event) {
         String type = event.eventType();
         if (TRIAL_WILL_END.equals(type)) {

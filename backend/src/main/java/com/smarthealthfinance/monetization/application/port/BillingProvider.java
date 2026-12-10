@@ -1,6 +1,5 @@
 package com.smarthealthfinance.monetization.application.port;
 
-import com.smarthealthfinance.identity.domain.valueobject.UserId;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
 import com.smarthealthfinance.monetization.application.exception.ProviderObjectNotFoundException;
@@ -24,7 +23,15 @@ public interface BillingProvider {
     BillingProviderCode code();
 
     /**
-     * Cria a sessão de checkout hospedado (e o cliente do Workspace, se {@code customerRef} for nulo).
+     * Cria o cliente do provedor para o Workspace (um por Workspace; só o id do Workspace e o e-mail do pagador vão ao
+     * provedor).
+     *
+     * @throws BillingUnavailableException provedor fora
+     */
+    String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey);
+
+    /**
+     * Cria a sessão de checkout hospedado para o cliente já criado.
      *
      * @throws BillingUnavailableException provedor fora ou preços fora do catálogo
      */
@@ -67,14 +74,11 @@ public interface BillingProvider {
     }
 
     /**
-     * @param payerId     quem pediu o checkout; vai em {@code metadata} para que o webhook saiba de quem é a assinatura
-     *                    quando a confirmação no retorno não acontece
-     * @param payerEmail  vai só ao provedor, ao criar o cliente
-     * @param customerRef cliente já criado para o Workspace, ou nulo
+     * @param customerRef cliente do Workspace no provedor (o que ficou valendo em {@code billing_customers})
      * @param trialEnd    fim do trial vigente (a primeira cobrança cai aí), ou nulo para cobrar na hora
      */
-    record CheckoutRequest(WorkspaceId workspaceId, UserId payerId, Plan plan, String payerEmail,
-                           String customerRef, Instant trialEnd, ReturnUrls urls, String idempotencyKey) {
+    record CheckoutRequest(WorkspaceId workspaceId, Plan plan, String customerRef, Instant trialEnd,
+                           ReturnUrls urls, String idempotencyKey) {
     }
 
     /** {@code success} leva o marcador {@code {CHECKOUT_SESSION_ID}}, que o provedor preenche no redirecionamento. */
@@ -92,13 +96,12 @@ public interface BillingProvider {
      * Snapshot neutro da assinatura no provedor (ADR-0047 §2).
      *
      * @param workspaceId   o Workspace que o provedor guarda em {@code metadata}; nulo se ausente
-     * @param initiatedBy   quem pediu o checkout, também de {@code metadata}; nulo se ausente
      * @param scheduledPlan o plano do downgrade agendado, ou nulo
      * @param trialEnd      fim do trial no provedor, ou nulo
      * @param price         preço cobrado por ciclo (BRL), do Price que o provedor usa; nulo se desconhecido
      */
-    record ProviderSubscription(String ref, String customerRef, WorkspaceId workspaceId, UserId initiatedBy,
-                                Plan plan, ProviderState state, Instant periodStart, Instant periodEnd,
+    record ProviderSubscription(String ref, String customerRef, WorkspaceId workspaceId, Plan plan,
+                                ProviderState state, Instant periodStart, Instant periodEnd,
                                 boolean cancelAtPeriodEnd, Plan scheduledPlan, Instant trialEnd, Money price) {
     }
 

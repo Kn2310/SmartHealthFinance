@@ -78,13 +78,13 @@ public class StartCheckout {
         Instant trialEnd = current.map(subscription -> trialEnd(subscription, now)).orElse(null);
 
         String customerRef = customers.find(member.workspaceId(), provider.code()).orElse(null);
-        String payerEmail = customerRef == null ? access.currentUserEmail() : null;
-        CheckoutStarted started = provider.startCheckout(new CheckoutRequest(member.workspaceId(), member.userId(),
-                plan, payerEmail, customerRef, trialEnd, returnUrls.checkout(), providerKey));
-
-        if (started.customerRef() != null && !started.customerRef().equals(customerRef)) {
-            customers.addIfAbsent(member.workspaceId(), provider.code(), started.customerRef(), now);
+        if (customerRef == null) {
+            String created = provider.createCustomer(member.workspaceId(), access.currentUserEmail(), providerKey);
+            // Dois checkouts simultâneos criam dois clientes; a sessão usa o que ficou valendo na tabela.
+            customerRef = customers.addIfAbsent(member.workspaceId(), provider.code(), created, now);
         }
+        CheckoutStarted started = provider.startCheckout(new CheckoutRequest(member.workspaceId(), plan, customerRef,
+                trialEnd, returnUrls.checkout(), providerKey));
         log.info("Checkout started workspaceId={} plan={} withTrialEnd={}", member.workspaceId(), plan,
                 trialEnd != null);
         return new Result(started.url(), started.expiresAt());

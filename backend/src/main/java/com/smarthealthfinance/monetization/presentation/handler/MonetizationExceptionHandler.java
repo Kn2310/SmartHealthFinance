@@ -1,5 +1,6 @@
 package com.smarthealthfinance.monetization.presentation.handler;
 
+import com.smarthealthfinance.monetization.application.exception.BillingSyncException;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
 import com.smarthealthfinance.monetization.application.exception.CheckoutNotFoundException;
 import com.smarthealthfinance.monetization.application.exception.InvalidWebhookException;
@@ -32,6 +33,13 @@ public class MonetizationExceptionHandler {
     @ExceptionHandler(BillingUnavailableException.class)
     ResponseEntity<ApiError> billingUnavailable() {
         ErrorCode code = ErrorCode.BILLING_UNAVAILABLE;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    /** O provedor e o app discordam de quem é a assinatura (Workspace ou cliente): conflito, sem detalhe do provedor. */
+    @ExceptionHandler(BillingSyncException.class)
+    ResponseEntity<ApiError> billingSync() {
+        ErrorCode code = ErrorCode.CONFLICT;
         return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
     }
 

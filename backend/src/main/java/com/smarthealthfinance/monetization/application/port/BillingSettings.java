@@ -17,6 +17,12 @@ public interface BillingSettings {
      */
     Duration minTrialEnd();
 
+    /**
+     * Quanto depois do prazo local uma assinatura do provedor espera, se o provedor estiver fora, antes de o job
+     * expirá-la sem consultá-lo (ADR-0047, adendo de expiração).
+     */
+    Duration expiryGraceMargin();
+
     /** Tentativas de um evento de webhook antes de virar {@code FAILED} (ADR-0047 §6.4). */
     int webhookMaxAttempts();
 }

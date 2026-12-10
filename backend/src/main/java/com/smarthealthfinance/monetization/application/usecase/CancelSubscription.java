@@ -19,7 +19,8 @@ import java.util.UUID;
 
 /**
  * Cancelar no fim do ciclo (ADR-0047 §5.5): {@code CANCELED} com direito até {@code currentPeriodEnd}, sem reembolso.
- * Idempotente: já cancelada responde o mesmo estado. Só uma assinatura paga ativa cancela; qualquer outro estado é 409.
+ * Idempotente: já cancelada responde o mesmo estado. Cancela a assinatura do provedor ativa ou em trial (o direito vai até
+ * o fim do trial); qualquer outro estado, inclusive PAST_DUE, é 409.
  */
 @Service
 public class CancelSubscription {
@@ -49,7 +50,7 @@ public class CancelSubscription {
         if (current.status() == SubscriptionStatus.CANCELED) {
             return currentView.of(member.workspaceId());
         }
-        if (current.status() != SubscriptionStatus.ACTIVE) {
+        if (current.status() != SubscriptionStatus.ACTIVE && current.status() != SubscriptionStatus.TRIALING) {
             throw new SubscriptionNotActiveException();
         }
         ProviderSubscription snapshot;

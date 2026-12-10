@@ -50,7 +50,7 @@ public class ResumeSubscription {
         Subscription current = subscriptions.findCurrent(member.workspaceId())
                 .filter(subscription -> subscription.providerSubscriptionId().isPresent())
                 .orElseThrow(SubscriptionNotActiveException::new);
-        if (current.status() == SubscriptionStatus.ACTIVE) {
+        if (current.status() == SubscriptionStatus.ACTIVE || current.status() == SubscriptionStatus.TRIALING) {
             return currentView.of(member.workspaceId());
         }
         if (current.status() != SubscriptionStatus.CANCELED || !clock.instant().isBefore(current.currentPeriodEnd())) {

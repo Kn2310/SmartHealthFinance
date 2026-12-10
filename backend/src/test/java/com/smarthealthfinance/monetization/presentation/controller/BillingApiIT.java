@@ -77,6 +77,9 @@ class BillingApiIT extends IntegrationTest {
 	@Autowired
 	MeterRegistry meters;
 
+	@Autowired
+	com.smarthealthfinance.monetization.application.service.BillingWebhookQueue queue;
+
 	private String workspace;
 
 	@BeforeEach
@@ -709,6 +712,183 @@ class BillingApiIT extends IntegrationTest {
 		assertThat(count("subscriptions")).isEqualTo(1);
 		assertThat(causes()).containsExactly("CHECKOUT_COMPLETED");
 		assertThat(eventCount("subscription.changed")).isEqualTo(1);
+	}
+
+	// --- trial do provedor, saltos de estado e expiração consultando o provedor --------------------------------------
+
+	@Test
+	void theProviderTrialCanChangePlanCancelAndResumeAndPastDueStaysBlocked() throws Exception {
+		mvc.post().uri(SUBSCRIPTION + "/trial", workspace).with(ana()).exchange();
+		String ref = subscribe("PRO");
+
+		MvcTestResult downgraded = changePlan(workspace, "PLUS");
+		assertThat(downgraded).hasStatus(HttpStatus.OK);
+		assertThat(read(downgraded, "$.plan")).as("no trial o downgrade vale já").isEqualTo("PLUS");
+		assertThat(read(downgraded, "$.pendingPlan")).isNull();
+		assertThat(read(downgraded, "$.status")).isEqualTo("TRIALING");
+		assertThat(read(changePlan(workspace, "PRO"), "$.plan")).isEqualTo("PRO");
+
+		MvcTestResult canceled = post(SUBSCRIPTION + "/cancel", workspace);
+		assertThat(canceled).hasStatus(HttpStatus.OK);
+		assertThat(read(canceled, "$.status")).isEqualTo("CANCELED");
+		assertThat(read(canceled, "$.cancelAtPeriodEnd")).isEqualTo(true);
+		assertThat(read(canceled, "$.plan")).as("o direito vai até o fim do trial").isEqualTo("PRO");
+		assertThat(post(SUBSCRIPTION + "/cancel", workspace)).as("idempotente").hasStatus(HttpStatus.OK);
+
+		MvcTestResult resumed = post(SUBSCRIPTION + "/resume", workspace);
+		assertThat(read(resumed, "$.status")).isEqualTo("TRIALING");
+		assertThat(read(resumed, "$.cancelAtPeriodEnd")).isEqualTo(false);
+		assertThat(causes()).containsSubsequence("CHECKOUT_COMPLETED", "PLAN_CHANGED", "PLAN_CHANGED",
+				"CANCEL_REQUESTED", "RESUMED");
+
+		simulated.firstInvoicePaid(ref);
+		simulated.failPayment(ref);
+		post(signedEvent("invoice.payment_failed", ref));
+		processWebhooks.execute();
+		assertThat(jdbc.queryForObject("select status from subscriptions where origin = 'PROVIDER'", String.class))
+				.isEqualTo("PAST_DUE");
+		for (MvcTestResult blocked : List.of(post(SUBSCRIPTION + "/cancel", workspace), changePlan(workspace, "PLUS"))) {
+			assertThat(blocked).hasStatus(HttpStatus.CONFLICT);
+			assertThat(read(blocked, "$.code")).isEqualTo("SUBSCRIPTION_NOT_ACTIVE");
+		}
+	}
+
+	@Test
+	void aStateJumpIsRecordedAsTwoTransitionsThroughActiveWithTheSameProviderEvent() throws Exception {
+		mvc.post().uri(SUBSCRIPTION + "/trial", workspace).with(ana()).exchange();
+		String ref = subscribe("PLUS");
+		simulated.firstInvoicePaid(ref);
+		simulated.failPayment(ref);
+		SignedEvent failed = signedEvent("invoice.payment_failed", ref);
+		post(failed);
+		processWebhooks.execute();
+
+		// TRIALING -> PAST_DUE: ativou e falhou, duas linhas de auditoria e dois eventos, com o mesmo evento de origem.
+		assertThat(jdbc.queryForList("select cause from subscription_audit where provider_event_id = ?", String.class,
+				failed.eventId())).containsExactlyInAnyOrder("PROVIDER", "PAYMENT_FAILED");
+		assertThat(jdbc.queryForList("select from_status || '>' || to_status from subscription_audit where "
+				+ "provider_event_id = ?", String.class, failed.eventId()))
+				.containsExactlyInAnyOrder("TRIALING>ACTIVE", "ACTIVE>PAST_DUE");
+		assertThat(events("subscription.changed").stream().filter(e -> "PAYMENT_FAILED".equals(e.get("cause"))
+				|| ("PROVIDER".equals(e.get("cause")) && "ACTIVE".equals(e.get("status")))).count()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("select status from subscriptions where origin = 'PROVIDER'", String.class))
+				.isEqualTo("PAST_DUE");
+
+		// PAST_DUE -> CANCELED: pagou e cancelou. Nunca "recuperado" sozinho.
+		simulated.recoverPayment(ref);
+		simulated.cancelAtPeriodEnd(ref, null);
+		SignedEvent canceled = signedEvent("customer.subscription.updated", ref);
+		post(canceled);
+		processWebhooks.execute();
+
+		assertThat(jdbc.queryForList("select cause from subscription_audit where provider_event_id = ?", String.class,
+				canceled.eventId())).containsExactlyInAnyOrder("PAYMENT_RECOVERED", "CANCEL_REQUESTED");
+		assertThat(jdbc.queryForMap("select status, grace_ends_at from subscriptions where origin = 'PROVIDER'"))
+				.containsEntry("status", "CANCELED").containsEntry("grace_ends_at", null);
+	}
+
+	/** Vence o prazo da assinatura do provedor há {@code hours} horas (o ciclo recua junto). */
+	private void makeProviderDue(int hours) {
+		jdbc.update("update subscriptions set current_period_start = now() - interval '60 days', "
+				+ "current_period_end = now() - make_interval(hours => ?) where origin = 'PROVIDER'", hours);
+	}
+
+	@Test
+	void anOverdueProviderTrialIsCheckedWithTheProviderBeforeExpiring() throws Exception {
+		mvc.post().uri(SUBSCRIPTION + "/trial", workspace).with(ana()).exchange();
+		String ref = subscribe("PLUS");
+		simulated.firstInvoicePaid(ref);
+		makeProviderDue(1);
+
+		assertThat(expire.execute()).as("o provedor diz que cobrou: não expira").isZero();
+
+		assertThat(jdbc.queryForMap("select status, current_period_end > now() as renewed from subscriptions where "
+				+ "origin = 'PROVIDER'")).containsEntry("status", "ACTIVE").containsEntry("renewed", true);
+		assertThat(causes().get(causes().size() - 1)).isEqualTo("RECONCILED");
+	}
+
+	@Test
+	void withTheProviderDownAnOverdueRowWaitsForTheMarginAndThenExpires() throws Exception {
+		mvc.post().uri(SUBSCRIPTION + "/trial", workspace).with(ana()).exchange();
+		subscribe("PLUS");
+		makeProviderDue(1);
+		simulated.setUnavailable(true);
+
+		assertThat(expire.execute()).as("dentro da margem de 24 h: espera").isZero();
+		assertThat(jdbc.queryForObject("select status from subscriptions where origin = 'PROVIDER'", String.class))
+				.isEqualTo("TRIALING");
+
+		makeProviderDue(25);
+		assertThat(expire.execute()).as("passada a margem: expira como antes").isEqualTo(1);
+		assertThat(jdbc.queryForObject("select status from subscriptions where origin = 'PROVIDER'", String.class))
+				.isEqualTo("EXPIRED");
+		assertThat(causes().get(causes().size() - 1)).isEqualTo("PERIOD_ENDED");
+	}
+
+	@Test
+	void anOverdueRowTheProviderSaysIsCanceledExpires() throws Exception {
+		String ref = subscribe("PLUS");
+		post(SUBSCRIPTION + "/cancel", workspace);
+		makeProviderDue(2);
+		simulated.endSubscription(ref);
+
+		assertThat(expire.execute()).isEqualTo(1);
+
+		assertThat(jdbc.queryForObject("select status from subscriptions", String.class)).isEqualTo("EXPIRED");
+		assertThat(causes().get(causes().size() - 1)).isEqualTo("RECONCILED");
+		assertThat(expire.execute()).as("terminal: nada mais a fazer").isZero();
+	}
+
+	// --- cliente, reserva do webhook e conflito de identidade ------------------------------------------------------
+
+	@Test
+	void theCheckoutUsesTheCustomerThatWonAndThePortalPrefersTheSubscriptionsOwn() throws Exception {
+		jdbc.update("insert into billing_customers (workspace_id, provider, customer_id, created_at) "
+				+ "values (?::uuid, 'SIMULATED', 'cus_sim_preexistente', now())", workspace);
+
+		subscribe("PLUS");
+
+		assertThat(jdbc.queryForObject("select provider_customer_id from subscriptions", String.class))
+				.isEqualTo("cus_sim_preexistente");
+		assertThat(jdbc.queryForObject("select customer_id from billing_customers", String.class))
+				.isEqualTo("cus_sim_preexistente");
+
+		jdbc.update("update billing_customers set customer_id = 'cus_sim_da_tabela'");
+		MvcTestResult portal = post(PAYMENT_METHOD, workspace);
+		assertThat((String) read(portal, "$.url")).endsWith("/cus_sim_preexistente");
+	}
+
+	@Test
+	void aSnapshotFromAnotherCustomerOrWorkspaceIsAConflictNotAServerError() throws Exception {
+		String ref = subscribe("PLUS");
+		simulated.reassignCustomer(ref, "cus_sim_de_outro");
+
+		MvcTestResult cancel = post(SUBSCRIPTION + "/cancel", workspace);
+		assertThat(cancel).hasStatus(HttpStatus.CONFLICT);
+		assertThat(read(cancel, "$.code")).isEqualTo("CONFLICT");
+		assertThat(jdbc.queryForObject("select status from subscriptions", String.class)).isEqualTo("ACTIVE");
+
+		simulated.failPayment(ref);
+		post(signedEvent("invoice.payment_failed", ref));
+		processWebhooks.execute();
+		assertThat(jdbc.queryForMap("select status, last_error_code from billing_webhook_events"))
+				.containsEntry("status", "FAILED").containsEntry("last_error_code", "WORKSPACE_MISMATCH");
+	}
+
+	@Test
+	void claimedWebhookEventsAreLeasedSoNoOneElseTakesThemWhileTheyAreProcessed() throws Exception {
+		post(signedEvent("customer.subscription.updated", "sub_sim_qualquer"));
+
+		var first = queue.claim(com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED,
+				Instant.now(), 10, Duration.ofMinutes(2));
+		var second = queue.claim(com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED,
+				Instant.now(), 10, Duration.ofMinutes(2));
+
+		assertThat(first).hasSize(1);
+		assertThat(second).as("a reserva esconde o evento da fila").isEmpty();
+		assertThat(jdbc.queryForObject("select status from billing_webhook_events", String.class)).isEqualTo("PENDING");
+		assertThat(jdbc.queryForObject("select next_attempt_at > now() + interval '1 minute' from "
+				+ "billing_webhook_events", Boolean.class)).isTrue();
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

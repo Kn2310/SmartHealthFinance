@@ -54,15 +54,18 @@ public class SubscriptionSync {
     private final BillingProvider provider;
     private final PlanCatalog catalog;
     private final Clock clock;
+    private final SubscriptionAccess access;
 
     public SubscriptionSync(SubscriptionRepository subscriptions, SubscriptionAuditLog audit,
-                            SubscriptionEvents events, BillingProvider provider, PlanCatalog catalog, Clock clock) {
+                            SubscriptionEvents events, BillingProvider provider, PlanCatalog catalog, Clock clock,
+                            SubscriptionAccess access) {
         this.subscriptions = subscriptions;
         this.audit = audit;
         this.events = events;
         this.provider = provider;
         this.catalog = catalog;
         this.clock = clock;
+        this.access = access;
     }
 
     /**
@@ -124,7 +127,7 @@ public class SubscriptionSync {
         }
 
         Subscription created = Subscription.startFromProvider(SubscriptionId.generate(now), workspaceId,
-                creator(actor, snapshot, current), provider.code(), snapshot.ref(),
+                creator(actor, workspaceId), provider.code(), snapshot.ref(),
                 snapshot.customerRef(), termsOf(snapshot, target.get()), catalog.version(), now);
         if (!subscriptions.addIfAbsent(created)) {
             // Corrida: outro pedido criou a assinatura (ou uma vigente apareceu) entre a leitura e a inserção.
@@ -149,8 +152,9 @@ public class SubscriptionSync {
     private Applied applyLocked(Subscription row, ProviderSubscription snapshot, SubscriptionCause causeOverride,
                                 String providerEventId, UserId actor, WorkspaceId expectedWorkspace) {
         if ((snapshot.workspaceId() != null && !snapshot.workspaceId().equals(row.workspaceId()))
-                || (expectedWorkspace != null && !expectedWorkspace.equals(row.workspaceId()))) {
-            // O provedor diz que o objeto é de outro Workspace: nada é aplicado, em nenhum dos dois.
+                || (expectedWorkspace != null && !expectedWorkspace.equals(row.workspaceId()))
+                || customerDiffers(row, snapshot)) {
+            // O provedor diz que o objeto é de outro Workspace (ou de outro cliente): nada é aplicado, em nenhum dos dois.
             throw new BillingSyncException("WORKSPACE_MISMATCH");
         }
         Optional<SubscriptionStatus> target = ProviderStateMapping.toStatus(snapshot.state(),
@@ -158,9 +162,30 @@ public class SubscriptionSync {
         if (target.isEmpty()) {
             return new Applied(row, false);
         }
+        // Um salto que o ciclo de vida não tem (TRIALING para PAST_DUE, PAST_DUE para CANCELED) vira duas transições
+        // por ACTIVE, cada uma com a sua auditoria e o seu evento, com o mesmo evento de origem.
+        Subscription current = row;
+        boolean changed = false;
+        for (SubscriptionStatus step : row.stepsTo(target.get())) {
+            applyStep(current, termsOf(snapshot, step), null, providerEventId, actor);
+            changed = true;
+            current = subscriptions.findByProviderRefForUpdate(snapshot.ref()).orElseThrow();
+        }
+        Applied last = applyStep(current, termsOf(snapshot, target.get()), causeOverride, providerEventId, actor);
+        return new Applied(last.subscription(), changed || last.changed());
+    }
+
+    /** O cliente do provedor da assinatura é sempre conferido: assinatura e snapshot não podem ser de clientes diferentes. */
+    private static boolean customerDiffers(Subscription row, ProviderSubscription snapshot) {
+        return snapshot.customerRef() != null && row.providerCustomerId().isPresent()
+                && !row.providerCustomerId().get().equals(snapshot.customerRef());
+    }
+
+    private Applied applyStep(Subscription row, ProviderTerms terms, SubscriptionCause causeOverride,
+                              String providerEventId, UserId actor) {
         Instant now = clock.instant();
         Plan effectiveBefore = SubscriptionViews.effectivePlan(row, now);
-        SubscriptionChange change = row.syncWithProvider(termsOf(snapshot, target.get()), now);
+        SubscriptionChange change = row.syncWithProvider(terms, now);
         if (!change.changed()) {
             return new Applied(row, false);
         }
@@ -177,6 +202,33 @@ public class SubscriptionSync {
         log.info("Subscription synced subscriptionId={} workspaceId={} from={} to={} cause={}", row.id(),
                 row.workspaceId(), change.previousStatus(), row.status(), cause);
         return new Applied(row, true);
+    }
+
+    /**
+     * Expira a assinatura vigente se ela é {@code id} e o prazo continua vencido, na própria transação e com a linha
+     * travada (o job de expiração, ADR-0046 §7). Idempotente.
+     *
+     * @return true se expirou agora
+     */
+    @Transactional
+    public boolean expireIfDue(WorkspaceId workspaceId, SubscriptionId id) {
+        Instant now = clock.instant();
+        Subscription row = subscriptions.findCurrentForUpdate(workspaceId).filter(found -> found.id().equals(id))
+                .orElse(null);
+        if (row == null || !row.isPastDeadline(now)) {
+            return false;
+        }
+        SubscriptionStatus previous = row.status();
+        SubscriptionCause cause = previous == SubscriptionStatus.PAST_DUE ? SubscriptionCause.GRACE_ENDED
+                : SubscriptionCause.PERIOD_ENDED;
+        if (!row.expire(now)) {
+            return false;
+        }
+        subscriptions.save(row);
+        audit.append(new SubscriptionAuditEntry(UuidV7.generate(now), row, previous, cause, null, now));
+        events.subscriptionChanged(row, previous, cause);
+        events.entitlementsChanged(row, Plan.FREE, now);
+        return true;
     }
 
     /**
@@ -204,20 +256,11 @@ public class SubscriptionSync {
     }
 
     /**
-     * Quem pediu a assinatura: a pessoa autenticada na confirmação; no webhook, quem o checkout registrou em
-     * {@code metadata}; na falta dos dois, o autor da linha que ela substitui.
+     * Quem pediu a assinatura: a pessoa autenticada na confirmação; no webhook, o dono do Workspace (nada de pessoa
+     * vai ao provedor).
      */
-    private static UserId creator(UserId actor, ProviderSubscription snapshot, Subscription replaced) {
-        if (actor != null) {
-            return actor;
-        }
-        if (snapshot.initiatedBy() != null) {
-            return snapshot.initiatedBy();
-        }
-        if (replaced != null) {
-            return replaced.createdBy();
-        }
-        throw new BillingSyncException("NO_INITIATOR");
+    private UserId creator(UserId actor, WorkspaceId workspaceId) {
+        return actor != null ? actor : access.ownerOf(workspaceId);
     }
 
     private ProviderTerms termsOf(ProviderSubscription snapshot, SubscriptionStatus target) {

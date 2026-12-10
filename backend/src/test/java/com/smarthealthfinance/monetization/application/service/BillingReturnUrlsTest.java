@@ -29,6 +29,11 @@ class BillingReturnUrlsTest {
 			}
 
 			@Override
+			public Duration expiryGraceMargin() {
+				return Duration.ofHours(24);
+			}
+
+			@Override
 			public int webhookMaxAttempts() {
 				return 10;
 			}

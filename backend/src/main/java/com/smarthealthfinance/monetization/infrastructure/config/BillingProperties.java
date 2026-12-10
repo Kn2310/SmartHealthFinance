@@ -15,6 +15,8 @@ import java.time.Duration;
  * @param appBaseUrl  base das URLs de retorno; sempre montadas no backend
  * @param returnPath  caminho da tela de retorno (a Parte D define a tela; este é o padrão provisório)
  * @param minTrialEnd menor antecedência que a Stripe aceita para {@code trial_end}; com menos, a cobrança é imediata
+ * @param expiryGraceMargin quanto depois do prazo local o job espera, com o provedor fora, antes de expirar uma
+ *                    assinatura do provedor sem consultá-lo
  */
 @ConfigurationProperties("shf.billing")
 public record BillingProperties(
@@ -22,6 +24,7 @@ public record BillingProperties(
         @DefaultValue("http://localhost:3000") String appBaseUrl,
         @DefaultValue("/profile/plan") String returnPath,
         @DefaultValue("48h") Duration minTrialEnd,
+        @DefaultValue("24h") Duration expiryGraceMargin,
         @DefaultValue Webhook webhook,
         @DefaultValue Reconciliation reconciliation,
         @DefaultValue Jobs jobs,

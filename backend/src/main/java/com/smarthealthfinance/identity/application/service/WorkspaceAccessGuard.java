@@ -27,6 +27,12 @@ public class WorkspaceAccessGuard {
         loadAsMember(userId, workspaceId);
     }
 
+    /** O dono do Workspace (consulta de sistema, sem usuário logado: webhooks de cobrança, ADR-0047). */
+    @Transactional(readOnly = true)
+    public UserId ownerOf(WorkspaceId workspaceId) {
+        return workspaces.findById(workspaceId).orElseThrow(WorkspaceNotFoundException::new).ownerId();
+    }
+
     public Workspace loadAsMember(UserId userId, WorkspaceId workspaceId) {
         return workspaces.findById(workspaceId)
                 .filter(workspace -> workspace.isMember(userId))

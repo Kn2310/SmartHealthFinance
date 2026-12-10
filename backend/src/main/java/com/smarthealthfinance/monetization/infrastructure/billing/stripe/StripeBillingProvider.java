@@ -1,6 +1,5 @@
 package com.smarthealthfinance.monetization.infrastructure.billing.stripe;
 
-import com.smarthealthfinance.identity.domain.valueobject.UserId;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
 import com.smarthealthfinance.monetization.application.exception.InvalidWebhookException;
@@ -101,27 +100,26 @@ public class StripeBillingProvider implements BillingProvider {
     // --- porta ---------------------------------------------------------------------------------------------------
 
     @Override
+    public String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey) {
+        CustomerCreateParams.Builder customer = CustomerCreateParams.builder()
+                .putMetadata("workspaceId", workspaceId.value().toString());
+        if (payerEmail != null) {
+            customer.setEmail(payerEmail);
+        }
+        Customer created = call("createCustomer", false, () -> client.v1().customers().create(customer.build(),
+                options(idempotencyKey == null ? null : idempotencyKey + ":customer")));
+        return created.getId();
+    }
+
+    @Override
     public CheckoutStarted startCheckout(CheckoutRequest request) {
         ensurePrices();
         String customerId = request.customerRef();
-        if (customerId == null) {
-            CustomerCreateParams.Builder customer = CustomerCreateParams.builder()
-                    .putMetadata("workspaceId", request.workspaceId().value().toString());
-            if (request.payerEmail() != null) {
-                customer.setEmail(request.payerEmail());
-            }
-            Customer created = call("createCustomer", false,
-                    () -> client.v1().customers().create(customer.build(),
-                            options(request.idempotencyKey() == null ? null : request.idempotencyKey() + ":customer")));
-            customerId = created.getId();
-        }
-
         String workspace = request.workspaceId().value().toString();
         com.stripe.param.checkout.SessionCreateParams.SubscriptionData.Builder subscriptionData =
                 com.stripe.param.checkout.SessionCreateParams.SubscriptionData.builder()
                         .putMetadata("workspaceId", workspace)
-                        .putMetadata("plan", request.plan().name())
-                        .putMetadata("userId", request.payerId().value().toString());
+                        .putMetadata("plan", request.plan().name());
         if (request.trialEnd() != null) {
             subscriptionData.setTrialEnd(request.trialEnd().getEpochSecond());
         }
@@ -169,6 +167,17 @@ public class StripeBillingProvider implements BillingProvider {
         Subscription subscription = retrieve(subscriptionRef);
         SubscriptionItem item = firstItem(subscription);
         String newPrice = prices.priceOf(plan);
+        if ("trialing".equals(subscription.getStatus())) {
+            // No trial não há período pago a preservar nem fatura: a troca vale já, nos dois sentidos, sem prorata e
+            // sem cobrança (o preço novo vale a partir da primeira fatura, no fim do trial).
+            releaseScheduleIfAny(subscription, idempotencyKey);
+            SubscriptionUpdateParams params = SubscriptionUpdateParams.builder()
+                    .addItem(SubscriptionUpdateParams.Item.builder().setId(item.getId()).setPrice(newPrice).build())
+                    .setProrationBehavior(SubscriptionUpdateParams.ProrationBehavior.NONE)
+                    .build();
+            return snapshot(call("changePlan", true, () -> client.v1().subscriptions()
+                    .update(subscriptionRef, params, options(idempotencyKey))));
+        }
         if (when == ChangeMode.IMMEDIATE) {
             releaseScheduleIfAny(subscription, idempotencyKey);
             SubscriptionUpdateParams params = SubscriptionUpdateParams.builder()
@@ -271,7 +280,7 @@ public class StripeBillingProvider implements BillingProvider {
             throw new BillingUnavailableException("subscription without a billing period");
         }
         return new ProviderSubscription(subscription.getId(), subscription.getCustomer(),
-                workspaceId(metadata(subscription, "workspaceId")), userId(metadata(subscription, "userId")), plan,
+                workspaceId(metadata(subscription, "workspaceId")), plan,
                 state(subscription.getStatus()), Instant.ofEpochSecond(item.getCurrentPeriodStart()),
                 Instant.ofEpochSecond(item.getCurrentPeriodEnd()),
                 Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()), scheduledPlan(subscription, plan),
@@ -334,14 +343,6 @@ public class StripeBillingProvider implements BillingProvider {
     private static WorkspaceId workspaceId(String value) {
         try {
             return value == null ? null : new WorkspaceId(UUID.fromString(value));
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
-    private static UserId userId(String value) {
-        try {
-            return value == null ? null : new UserId(UUID.fromString(value));
         } catch (IllegalArgumentException e) {
             return null;
         }

@@ -1,6 +1,5 @@
 package com.smarthealthfinance.monetization.infrastructure.billing.simulated;
 
-import com.smarthealthfinance.identity.domain.valueobject.UserId;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
 import com.smarthealthfinance.monetization.application.exception.InvalidWebhookException;
@@ -50,7 +49,6 @@ public class SimulatedBillingProvider implements BillingProvider {
     private static final class Session {
         String id;
         WorkspaceId workspaceId;
-        UserId payerId;
         Plan plan;
         String customerRef;
         Instant trialEnd;
@@ -62,7 +60,6 @@ public class SimulatedBillingProvider implements BillingProvider {
         String ref;
         String customerRef;
         WorkspaceId workspaceId;
-        UserId initiatedBy;
         Plan plan;
         ProviderState state;
         Instant periodStart;
@@ -102,14 +99,19 @@ public class SimulatedBillingProvider implements BillingProvider {
     // --- porta ---------------------------------------------------------------------------------------------------
 
     @Override
+    public synchronized String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey) {
+        requireAvailable("createCustomer");
+        return "cus_sim_" + nextId();
+    }
+
+    @Override
     public synchronized CheckoutStarted startCheckout(CheckoutRequest request) {
         requireAvailable("startCheckout");
         Session session = new Session();
         session.id = "cs_sim_" + nextId();
         session.workspaceId = request.workspaceId();
-        session.payerId = request.payerId();
         session.plan = request.plan();
-        session.customerRef = request.customerRef() != null ? request.customerRef() : "cus_sim_" + nextId();
+        session.customerRef = request.customerRef();
         session.trialEnd = request.trialEnd();
         sessions.put(session.id, session);
         if (autoPay) {
@@ -135,7 +137,8 @@ public class SimulatedBillingProvider implements BillingProvider {
                                                         String idempotencyKey) {
         requireAvailable("changePlan");
         Sub sub = require(subscriptionRef);
-        if (when == ChangeMode.IMMEDIATE) {
+        // No trial não há período pago a preservar nem cobrança: a troca vale já, nos dois sentidos.
+        if (when == ChangeMode.IMMEDIATE || sub.state == ProviderState.TRIALING) {
             sub.plan = plan;
             sub.scheduledPlan = null;
         } else {
@@ -210,7 +213,6 @@ public class SimulatedBillingProvider implements BillingProvider {
         sub.ref = "sub_sim_" + nextId();
         sub.customerRef = session.customerRef;
         sub.workspaceId = session.workspaceId;
-        sub.initiatedBy = session.payerId;
         sub.plan = session.plan;
         sub.periodStart = now;
         if (session.trialEnd != null) {
@@ -291,6 +293,10 @@ public class SimulatedBillingProvider implements BillingProvider {
     }
 
     /** Altera o objeto do provedor para outro Workspace, como se o {@code metadata} estivesse trocado (teste de isolamento). */
+    public synchronized void reassignCustomer(String subscriptionRef, String customerRef) {
+        require(subscriptionRef).customerRef = customerRef;
+    }
+
     public synchronized void reassignWorkspace(String subscriptionRef, WorkspaceId workspaceId) {
         require(subscriptionRef).workspaceId = workspaceId;
     }
@@ -326,7 +332,7 @@ public class SimulatedBillingProvider implements BillingProvider {
     }
 
     private ProviderSubscription snapshot(Sub sub) {
-        return new ProviderSubscription(sub.ref, sub.customerRef, sub.workspaceId, sub.initiatedBy, sub.plan,
+        return new ProviderSubscription(sub.ref, sub.customerRef, sub.workspaceId, sub.plan,
                 sub.state, sub.periodStart, sub.periodEnd, sub.cancelAtPeriodEnd, sub.scheduledPlan, sub.trialEnd,
                 new Money(catalog.spec(sub.plan).price(), BRL));
     }

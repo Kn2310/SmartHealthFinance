@@ -61,9 +61,10 @@ public class ChangePlan {
             return currentView.of(member.workspaceId());
         }
 
-        boolean upgrade = target.compareTo(current.plan()) > 0;
-        ChangeMode mode = upgrade ? ChangeMode.IMMEDIATE : ChangeMode.AT_PERIOD_END;
-        SubscriptionCause cause = upgrade ? SubscriptionCause.PLAN_CHANGED : SubscriptionCause.DOWNGRADE_SCHEDULED;
+        // No trial não há período pago a preservar: upgrade e downgrade valem já, sem prorata nem cobrança.
+        boolean immediate = target.compareTo(current.plan()) > 0 || current.status() == SubscriptionStatus.TRIALING;
+        ChangeMode mode = immediate ? ChangeMode.IMMEDIATE : ChangeMode.AT_PERIOD_END;
+        SubscriptionCause cause = immediate ? SubscriptionCause.PLAN_CHANGED : SubscriptionCause.DOWNGRADE_SCHEDULED;
         ProviderSubscription snapshot;
         try {
             snapshot = provider.changePlan(current.providerSubscriptionId().orElseThrow(), target, mode, providerKey);
@@ -75,8 +76,9 @@ public class ChangePlan {
         return currentView.of(member.workspaceId());
     }
 
-    /** Assinatura do provedor em ACTIVE (o trial opt-in e o suporte não trocam de plano por aqui). */
+    /** Assinatura do provedor ativa ou em trial (o trial opt-in sem provedor e o suporte não trocam de plano por aqui). */
     private static boolean paidAndActive(Subscription subscription) {
-        return subscription.providerSubscriptionId().isPresent() && subscription.status() == SubscriptionStatus.ACTIVE;
+        return subscription.providerSubscriptionId().isPresent() && (subscription.status() == SubscriptionStatus.ACTIVE
+                || subscription.status() == SubscriptionStatus.TRIALING);
     }
 }

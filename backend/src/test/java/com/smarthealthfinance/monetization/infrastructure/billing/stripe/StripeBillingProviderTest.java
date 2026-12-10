@@ -1,6 +1,5 @@
 package com.smarthealthfinance.monetization.infrastructure.billing.stripe;
 
-import com.smarthealthfinance.identity.domain.valueobject.UserId;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
 import com.smarthealthfinance.monetization.application.exception.InvalidWebhookException;
@@ -59,7 +58,6 @@ class StripeBillingProviderTest {
 	private static final String PRICE_PLUS = "price_plus_test";
 	private static final String PRICE_PRO = "price_pro_test";
 	private static final WorkspaceId WORKSPACE = new WorkspaceId(UUID.fromString("00000000-0000-7000-8000-0000000000a1"));
-	private static final UserId PAYER = new UserId(UUID.fromString("00000000-0000-7000-8000-0000000000b2"));
 	private static final Currency BRL = Currency.getInstance("BRL");
 	private static final long PERIOD_START = 1_800_000_000L;
 	private static final long PERIOD_END = PERIOD_START + 30 * 86_400L;
@@ -115,31 +113,38 @@ class StripeBillingProviderTest {
 		return HexFormat.of().formatHex(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
 	}
 
-	private static CheckoutRequest checkoutRequest(Plan plan, String email, String customer, Instant trialEnd,
-												   String key) {
-		return new CheckoutRequest(WORKSPACE, PAYER, plan, email, customer, trialEnd, URLS, key);
+	private static CheckoutRequest checkoutRequest(Plan plan, String customer, Instant trialEnd, String key) {
+		return new CheckoutRequest(WORKSPACE, plan, customer, trialEnd, URLS, key);
 	}
 
 	// --- checkout ---------------------------------------------------------------------------------------------------
 
 	@Test
-	void checkoutIsASubscriptionSessionWithCardOnlyMetadataCustomerAndTheTrialEnd() {
+	void theCustomerIsCreatedWithOnlyTheWorkspaceIdAndTheEmail() {
 		stripe.on("POST", "/v1/customers", 200, "{\"id\":\"cus_1\",\"object\":\"customer\"}");
+
+		String customerId = provider.createCustomer(WORKSPACE, "ana@example.com", "shf:checkout:key-1");
+
+		assertThat(customerId).isEqualTo("cus_1");
+		FakeStripe.Call customer = stripe.only("POST", "/v1/customers");
+		assertThat(customer.form()).containsOnlyKeys("email", "metadata[workspaceId]")
+				.containsEntry("email", "ana@example.com")
+				.containsEntry("metadata[workspaceId]", WORKSPACE.value().toString());
+		assertThat(customer.idempotencyKey()).isEqualTo("shf:checkout:key-1:customer");
+	}
+
+	@Test
+	void checkoutIsASubscriptionSessionWithCardOnlyMetadataCustomerAndTheTrialEnd() {
 		stripe.on("POST", "/v1/checkout/sessions", 200, session("cs_test_1", "open", null));
 		Instant trialEnd = Instant.ofEpochSecond(PERIOD_START + 7 * 86_400L);
 
 		CheckoutStarted started = provider.startCheckout(
-				checkoutRequest(Plan.PRO, "ana@example.com", null, trialEnd, "shf:checkout:key-1"));
+				checkoutRequest(Plan.PRO, "cus_1", trialEnd, "shf:checkout:key-1"));
 
 		assertThat(started.sessionId()).isEqualTo("cs_test_1");
 		assertThat(started.url()).isEqualTo("https://checkout.stripe.test/c/pay/cs_test_1");
 		assertThat(started.customerRef()).isEqualTo("cus_1");
 		assertThat(started.expiresAt()).isEqualTo(Instant.ofEpochSecond(PERIOD_START + 86_400L));
-
-		FakeStripe.Call customer = stripe.only("POST", "/v1/customers");
-		assertThat(customer.form()).containsEntry("email", "ana@example.com")
-				.containsEntry("metadata[workspaceId]", WORKSPACE.value().toString());
-		assertThat(customer.idempotencyKey()).isEqualTo("shf:checkout:key-1:customer");
 
 		FakeStripe.Call session = stripe.only("POST", "/v1/checkout/sessions");
 		assertThat(session.form()).containsEntry("mode", "subscription")
@@ -152,10 +157,13 @@ class StripeBillingProviderTest {
 				.containsEntry("metadata[plan]", "PRO")
 				.containsEntry("subscription_data[metadata][workspaceId]", WORKSPACE.value().toString())
 				.containsEntry("subscription_data[metadata][plan]", "PRO")
-				.containsEntry("subscription_data[metadata][userId]", PAYER.value().toString())
 				.containsEntry("subscription_data[trial_end]", String.valueOf(trialEnd.getEpochSecond()))
 				.containsEntry("success_url", "https://app.test/plan?checkout={CHECKOUT_SESSION_ID}")
 				.containsEntry("cancel_url", "https://app.test/plan?checkout=canceled");
+		assertThat(session.form().keySet()).as("o metadata enviado só tem workspaceId e plan (nenhum id de pessoa)")
+				.filteredOn(key -> key.contains("metadata"))
+				.containsExactlyInAnyOrder("metadata[workspaceId]", "metadata[plan]",
+						"subscription_data[metadata][workspaceId]", "subscription_data[metadata][plan]");
 		assertThat(session.form().keySet()).as("nada de cartão, CPF ou endereço vai nem é pedido pelo app")
 				.noneMatch(key -> key.startsWith("payment_method_data") || key.startsWith("tax_id")
 						|| key.startsWith("billing_address") || key.startsWith("customer_details"));
@@ -167,10 +175,10 @@ class StripeBillingProviderTest {
 	void checkoutWithAnExistingCustomerAndNoTrialSendsNeitherCustomerCreationNorTrialEnd() {
 		stripe.on("POST", "/v1/checkout/sessions", 200, session("cs_test_2", "open", null));
 
-		CheckoutStarted started = provider.startCheckout(checkoutRequest(Plan.PLUS, null, "cus_existing", null, null));
+		CheckoutStarted started = provider.startCheckout(checkoutRequest(Plan.PLUS, "cus_existing", null, null));
 
 		assertThat(started.customerRef()).isEqualTo("cus_existing");
-		assertThat(stripe.calls("POST", "/v1/customers")).isEmpty();
+		assertThat(stripe.calls("POST", "/v1/customers")).as("o cliente já existe: a sessão só o usa").isEmpty();
 		FakeStripe.Call session = stripe.only("POST", "/v1/checkout/sessions");
 		assertThat(session.form()).containsEntry("customer", "cus_existing")
 				.containsEntry("line_items[0][price]", PRICE_PLUS).doesNotContainKey("subscription_data[trial_end]");
@@ -180,7 +188,7 @@ class StripeBillingProviderTest {
 	void aMismatchedPriceFailsClosedWithAMetricAndIsRecheckedAfterTheInterval() {
 		stripe.on("GET", "/v1/prices/" + PRICE_PLUS, 200, price(PRICE_PLUS, 3990, "brl", "month", true, false));
 		stripe.on("POST", "/v1/checkout/sessions", 200, session("cs_test_3", "open", null));
-		CheckoutRequest request = checkoutRequest(Plan.PLUS, null, "cus_1", null, null);
+		CheckoutRequest request = checkoutRequest(Plan.PLUS, "cus_1", null, null);
 
 		assertThatThrownBy(() -> provider.startCheckout(request)).isInstanceOf(BillingUnavailableException.class);
 		assertThat(meters.counter("shf.billing.prices.mismatch").count()).isEqualTo(1.0);
@@ -207,7 +215,7 @@ class StripeBillingProviderTest {
 												boolean active, boolean livemode) {
 		stripe.on("GET", "/v1/prices/" + PRICE_PRO, 200, price(PRICE_PRO, amount, currency, interval, active, livemode));
 
-		assertThatThrownBy(() -> provider.startCheckout(checkoutRequest(Plan.PRO, null, "cus_1", null, null)))
+		assertThatThrownBy(() -> provider.startCheckout(checkoutRequest(Plan.PRO, "cus_1", null, null)))
 				.isInstanceOf(BillingUnavailableException.class);
 		assertThat(stripe.calls("POST", "/v1/checkout/sessions")).isEmpty();
 	}
@@ -219,7 +227,7 @@ class StripeBillingProviderTest {
 		unconfigured.validatePrices();
 
 		assertThat(meters.counter("shf.billing.prices.mismatch").count()).isEqualTo(1.0);
-		assertThatThrownBy(() -> unconfigured.startCheckout(checkoutRequest(Plan.PLUS, null, "cus_1", null, null)))
+		assertThatThrownBy(() -> unconfigured.startCheckout(checkoutRequest(Plan.PLUS, "cus_1", null, null)))
 				.isInstanceOf(BillingUnavailableException.class);
 	}
 
@@ -238,7 +246,6 @@ class StripeBillingProviderTest {
 		assertThat(snapshot.ref()).isEqualTo("sub_1");
 		assertThat(snapshot.customerRef()).isEqualTo("cus_1");
 		assertThat(snapshot.workspaceId()).isEqualTo(WORKSPACE);
-		assertThat(snapshot.initiatedBy()).isEqualTo(PAYER);
 		assertThat(snapshot.plan()).isEqualTo(Plan.PLUS);
 		assertThat(snapshot.state()).isEqualTo(ProviderState.ACTIVE);
 		assertThat(snapshot.periodStart()).isEqualTo(Instant.ofEpochSecond(PERIOD_START));
@@ -380,6 +387,38 @@ class StripeBillingProviderTest {
 				.containsEntry("return_url", "https://app.test/plan");
 	}
 
+	@Test
+	void duringTheProviderTrialAPlanChangeIsImmediateWithoutProrationOrCharge() {
+		stripe.on("GET", "/v1/subscriptions/sub_1", 200,
+				subscription("sub_1", "trialing", false, PRICE_PRO, 7990, PERIOD_END, null));
+		stripe.on("POST", "/v1/subscriptions/sub_1", 200,
+				subscription("sub_1", "trialing", false, PRICE_PLUS, 2990, PERIOD_END, null));
+
+		// O downgrade também vale já no trial: não há período pago a preservar.
+		ProviderSubscription snapshot = provider.changePlan("sub_1", Plan.PLUS, ChangeMode.IMMEDIATE, "shf:plan:k4");
+
+		FakeStripe.Call update = stripe.only("POST", "/v1/subscriptions/sub_1");
+		assertThat(update.form()).containsEntry("items[0][id]", "si_1").containsEntry("items[0][price]", PRICE_PLUS)
+				.containsEntry("proration_behavior", "none").doesNotContainKey("payment_behavior");
+		assertThat(stripe.calls("POST", "/v1/subscription_schedules")).isEmpty();
+		assertThat(snapshot.plan()).isEqualTo(Plan.PLUS);
+		assertThat(snapshot.state()).isEqualTo(ProviderState.TRIALING);
+	}
+
+	@Test
+	void cancelingDuringTheTrialKeepsItTrialingWithCancelAtPeriodEndAndResumeClearsIt() {
+		stripe.on("GET", "/v1/subscriptions/sub_1", 200,
+				subscription("sub_1", "trialing", false, PRICE_PLUS, 2990, PERIOD_END, null));
+		stripe.on("POST", "/v1/subscriptions/sub_1", 200,
+				subscription("sub_1", "trialing", true, PRICE_PLUS, 2990, PERIOD_END, null));
+
+		ProviderSubscription canceled = provider.cancelAtPeriodEnd("sub_1", null);
+
+		assertThat(stripe.only("POST", "/v1/subscriptions/sub_1").form()).containsEntry("cancel_at_period_end", "true");
+		assertThat(canceled.state()).isEqualTo(ProviderState.TRIALING);
+		assertThat(canceled.cancelAtPeriodEnd()).isTrue();
+	}
+
 	// --- falhas ---------------------------------------------------------------------------------------------------
 
 	@ParameterizedTest(name = "HTTP {0}")
@@ -513,7 +552,7 @@ class StripeBillingProviderTest {
 		return "{\"id\":\"" + id + "\",\"object\":\"subscription\",\"status\":\"" + status + "\",\"customer\":\"cus_1\","
 				+ "\"cancel_at_period_end\":" + cancelAtPeriodEnd + ",\"trial_end\":" + trialEnd + ",\"schedule\":"
 				+ (schedule == null ? "null" : "\"" + schedule + "\"") + ",\"metadata\":{\"workspaceId\":\""
-				+ WORKSPACE.value() + "\",\"plan\":\"" + plan + "\",\"userId\":\"" + PAYER.value() + "\"},"
+				+ WORKSPACE.value() + "\",\"plan\":\"" + plan + "\"},"
 				+ "\"items\":{\"object\":\"list\",\"data\":[{\"id\":\"si_1\",\"object\":\"subscription_item\","
 				+ "\"current_period_start\":" + PERIOD_START + ",\"current_period_end\":" + PERIOD_END
 				+ ",\"quantity\":1,\"price\":" + price(priceId, amount, "brl", "month", true, false) + "}]}}";
