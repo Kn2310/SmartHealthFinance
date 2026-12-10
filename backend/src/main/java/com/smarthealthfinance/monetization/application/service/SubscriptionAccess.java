@@ -23,6 +23,11 @@ public class SubscriptionAccess {
     public record Member(WorkspaceId workspaceId, UserId userId) {
     }
 
+    /** O e-mail do pagador (do IdP), enviado só ao provedor na criação do cliente (ADR-0047 §4.1). */
+    public String currentUserEmail() {
+        return currentUser.requireCurrentUserEmail();
+    }
+
     /** @throws com.smarthealthfinance.identity.application.exception.WorkspaceNotFoundException sem membership */
     public Member requireMember(UUID workspaceId) {
         WorkspaceId workspace = new WorkspaceId(workspaceId);

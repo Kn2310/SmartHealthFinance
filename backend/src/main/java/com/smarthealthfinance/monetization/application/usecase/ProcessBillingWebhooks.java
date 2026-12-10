@@ -1,0 +1,101 @@
+package com.smarthealthfinance.monetization.application.usecase;
+
+import com.smarthealthfinance.monetization.application.exception.BillingSyncException;
+import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
+import com.smarthealthfinance.monetization.application.port.BillingProvider;
+import com.smarthealthfinance.monetization.application.port.BillingSettings;
+import com.smarthealthfinance.monetization.application.service.BillingWebhookHandler;
+import com.smarthealthfinance.monetization.domain.model.BillingWebhookEvent;
+import com.smarthealthfinance.monetization.domain.repository.BillingWebhookEvents;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Job dos webhooks gravados (ADR-0047 §6.4): a cada 5 s pega os pendentes vencidos com {@code FOR UPDATE SKIP LOCKED},
+ * trata cada um numa transação própria e grava o resultado. Falha transitória volta à fila com backoff, até o limite de
+ * tentativas; depois vira {@code FAILED} (alerta da Parte E). Conflito que repetir não resolve vai direto a
+ * {@code FAILED}. Os logs só levam o código, nunca o corpo nem o id do provedor (só em debug).
+ */
+@Service
+public class ProcessBillingWebhooks {
+
+    /** Eventos por execução; o que sobrar fica para a execução seguinte. */
+    public static final int BATCH_LIMIT = 20;
+
+    private static final Logger log = LoggerFactory.getLogger(ProcessBillingWebhooks.class);
+
+    private final BillingWebhookEvents events;
+    private final BillingWebhookHandler handler;
+    private final BillingProvider provider;
+    private final BillingSettings settings;
+    private final Clock clock;
+    private final MeterRegistry meters;
+
+    public ProcessBillingWebhooks(BillingWebhookEvents events, BillingWebhookHandler handler,
+                                  BillingProvider provider, BillingSettings settings, Clock clock,
+                                  MeterRegistry meters) {
+        this.events = events;
+        this.handler = handler;
+        this.provider = provider;
+        this.settings = settings;
+        this.clock = clock;
+        this.meters = meters;
+    }
+
+    /** @return quantos eventos foram tratados (qualquer resultado) */
+    @Transactional
+    public int execute() {
+        Instant now = clock.instant();
+        List<BillingWebhookEvent> due = events.lockDue(provider.code(), now, BATCH_LIMIT);
+        for (BillingWebhookEvent event : due) {
+            handle(event, now);
+            events.save(event);
+        }
+        return due.size();
+    }
+
+    private void handle(BillingWebhookEvent event, Instant now) {
+        try {
+            BillingWebhookHandler.Outcome outcome = handler.handle(event);
+            if (outcome.applied()) {
+                event.markProcessed(now);
+                count("processed");
+            } else {
+                event.markIgnored(outcome.ignoredCode(), now);
+                count("ignored");
+            }
+        } catch (BillingSyncException e) {
+            event.markFailed(e.code(), now);
+            count("failed");
+            log.warn("Billing webhook failed type={} code={}", event.eventType(), e.code());
+        } catch (BillingUnavailableException e) {
+            retry(event, "PROVIDER_UNAVAILABLE", now);
+        } catch (RuntimeException e) {
+            // Qualquer outra falha pode ser passageira (banco, lock): tenta de novo, sem a mensagem no log.
+            retry(event, "INTERNAL_ERROR", now);
+            log.warn("Billing webhook error type={} error={}", event.eventType(), e.getClass().getSimpleName());
+        }
+    }
+
+    private void retry(BillingWebhookEvent event, String code, Instant now) {
+        boolean exhausted = event.retryLater(code, now, settings.webhookMaxAttempts());
+        if (exhausted) {
+            count("failed");
+            log.warn("Billing webhook failed type={} code={} attempts={}", event.eventType(), code,
+                    event.attempts());
+        } else {
+            count("retry");
+        }
+    }
+
+    private void count(String state) {
+        meters.counter("shf.billing.webhook.events", "state", state).increment();
+    }
+}

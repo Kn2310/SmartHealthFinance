@@ -24,6 +24,12 @@ public class CurrentUserService {
         return requireActiveUser().id();
     }
 
+    /** O e-mail da pessoa autenticada, para o provedor de cobrança (ADR-0045 §11, ADR-0047 §4.1). */
+    @Transactional(readOnly = true)
+    public String requireCurrentUserEmail() {
+        return requireActiveUser().email().value();
+    }
+
     public User requireActiveUser() {
         User user = users.findByExternalIdentity(identityProvider.current().externalIdentity())
                 .orElseThrow(UserNotProvisionedException::new);
