@@ -127,7 +127,7 @@ Atalhos: `GET $API/subscription` mostra plano, estado e datas. `POST $API/billin
 `{APP_BASE_URL}/profile/plan?checkout=cs_...` (a tela é da Parte D; a página pode dar 404 e não importa). Copie o
 `cs_...` da barra de endereço e confirme: `POST $API/billing/checkout/cs_.../confirm`.
 
-Cartões de teste publicados pela Stripe (qualquer validade futura, qualquer CVC; confirme na página
+Cartões de teste publicados pela Stripe (qualquer validade futura, qualquer CVC; confira a página
 [Testing](https://docs.stripe.com/testing) se algum número mudar):
 
 | Cartão | Resultado |
@@ -135,7 +135,7 @@ Cartões de teste publicados pela Stripe (qualquer validade futura, qualquer CVC
 | `4242 4242 4242 4242` | aprovado |
 | `4000 0076 0000 0002` | aprovado, emitido no Brasil |
 | `4000 0000 0000 9995` | recusado (fundos insuficientes) |
-| `4000 0000 0000 0341` | anexa com sucesso e **falha na cobrança** (para a falha de renovação) |
+| `4000 0000 0000 0341` | *Decline after attaching*: anexa com sucesso e **falha na cobrança** (para a falha de renovação; confirmado na documentação da Stripe) |
 
 ### Cenários
 
@@ -154,10 +154,13 @@ Cartões de teste publicados pela Stripe (qualquer validade futura, qualquer CVC
 | 11 | Cancelar e retomar | `POST $API/subscription/cancel`, depois `.../resume` | `CANCELED` com o direito até `currentPeriodEnd`; `resume` volta a `ACTIVE`. Na Stripe, `cancel_at_period_end` liga e desliga. |
 | 12 | Trocar o cartão | `POST $API/billing/payment-method` | devolve `{url}` do portal; troque para outro cartão de teste e volte. Nenhum dado de cartão passa pelo app. |
 | 13 | Evento repetido | `stripe events resend evt_...` | a CLI mostra `200`; a tabela não ganha linha nova (`event_id` único) |
+| 11b | Cancelar, retomar e trocar de plano no trial | com a assinatura do provedor em `TRIALING` (cenário 6): `POST .../subscription/cancel`, `.../resume` e `.../plan` | cancelar: `status=CANCELED` com o direito até o fim do trial (na Stripe, `cancel_at_period_end` ligado e **nenhuma cobrança** no fim do trial); retomar: volta a `TRIALING`; trocar de plano (upgrade ou downgrade): vale **já**, sem fatura e sem prorata, e a primeira cobrança no fim do trial já é no preço novo. Durante `PAST_DUE` as três ações dão 409. |
 | 14 | Falha de cobrança e carência | passo "test clocks" abaixo, com `4000 0000 0000 0341` | `PAST_DUE`, `graceEndsAt` ≈ primeira falha + 7 dias, auditoria `PAYMENT_FAILED` |
 | 15 | Recuperação | no portal troque o cartão para `4242...` e avance o relógio até a nova tentativa | volta a `ACTIVE` (`PAYMENT_RECOVERED`) |
 | 16 | Carência acabando | deixe todas as tentativas falharem | `EXPIRED` pelo job local (≤ 1 h depois do prazo, `GRACE_ENDED`) ou pelo webhook, o que vier primeiro |
 | 17 | Reconciliação | pare o `stripe listen`, cancele a assinatura no Dashboard e espere a rodada horária (minuto 35; para acelerar, suba a API com `SHF_BILLING_RECONCILIATION_CRON="0 */2 * * * *"`) | a assinatura local vai a `EXPIRED` com a causa `RECONCILED`; métrica `shf_billing_reconciliation_divergences_total` +1 |
+| 19 | Expiração consulta o provedor | com a assinatura do provedor em trial (cenário 6), avance o relógio para depois do fim do trial **e** faça o pagamento da primeira fatura na Stripe; rode o job de expiração (minuto 5 de cada hora) ou espere a hora | o job **consulta a Stripe antes de expirar**: com a Stripe dizendo `active`, a assinatura vira `ACTIVE` (causa `RECONCILED`), não `EXPIRED`. Se a Stripe disser `canceled`, expira. |
+| 20 | Expiração com a Stripe fora | repita o 19 com a API sem alcançar a Stripe (rede cortada) | a linha vencida **não** expira até `shf.billing.expiry-grace-margin` (24 h) depois do prazo; passada a margem, expira como antes (`PERIOD_ENDED`) |
 | 18 | Provedor fora | pare a rede ou use uma chave revogada | ações respondem `503 BILLING_UNAVAILABLE`; os entitlements vigentes continuam; nada local muda |
 
 ### Test clocks (renovação, fim do trial e falha)
@@ -191,6 +194,10 @@ crie o cliente você mesmo e o entregue ao app antes do checkout:
    - Renovação: avance 1 mês (cenários 9 e 15).
    - Falha: cartão `4000 0000 0000 0341` no checkout e avance 1 mês (cenários 14 a 16).
 5. Ao terminar, apague o relógio (`stripe test_helpers test_clocks delete clock_...`).
+
+> **Para a Parte D (telas).** O upgrade usa `payment_behavior=pending_if_incomplete`: se a cobrança da diferença não passar, a
+> Stripe **não** aplica o plano novo e a API responde `200` com o estado real, ainda no plano antigo. A tela precisa comparar
+> o plano devolvido com o pedido e avisar que o upgrade não foi concluído (cartão a atualizar), em vez de mostrar sucesso.
 
 ## 8. Confirmar o mínimo do `trial_end`
 
