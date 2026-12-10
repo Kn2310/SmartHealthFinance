@@ -1242,6 +1242,18 @@
         "required" : [ "granted" ],
         "type" : "object"
       },
+      "CheckoutSession" : {
+        "properties" : {
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ConsentListResponse" : {
         "properties" : {
           "items" : {
@@ -4308,6 +4320,14 @@
         },
         "type" : "object"
       },
+      "PaymentMethodSession" : {
+        "properties" : {
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Period" : {
         "properties" : {
           "from" : {
@@ -4336,6 +4356,17 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "PlanChoiceRequest" : {
+        "properties" : {
+          "plan" : {
+            "enum" : [ "PLUS", "PRO" ],
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "plan" ],
         "type" : "object"
       },
       "PlanDescription" : {
@@ -6201,6 +6232,215 @@
         },
         "summary" : "Freshness da projeção de Analytics: UP_TO_DATE, UPDATING (eventos pendentes) ou NOT_BUILT",
         "tags" : [ "Analytics" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/billing/checkout" : {
+      "post" : {
+        "operationId" : "startCheckout",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "Repassada ao provedor como chave de idempotência",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlanChoiceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CheckoutSession"
+                }
+              }
+            },
+            "description" : "Sessão criada: redirecione a pessoa para a url"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_ACTIVE (já há assinatura paga: troque de plano)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "Cria a sessão de checkout hospedado do plano; a URL de volta é montada no backend",
+        "tags" : [ "Billing" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/billing/checkout/{sessionId}/confirm" : {
+      "post" : {
+        "operationId" : "confirmCheckout",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Assinatura criada ou já aplicada"
+          },
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "A sessão ainda não foi paga; o corpo é o estado atual"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND ou CHECKOUT_NOT_FOUND (inclui sessão de outro Workspace)"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_ACTIVE"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "Confirma o checkout no retorno: busca a sessão no provedor e aplica (idempotente com o webhook)",
+        "tags" : [ "Billing" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/billing/payment-method" : {
+      "post" : {
+        "operationId" : "createPaymentMethodSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentMethodSession"
+                }
+              }
+            },
+            "description" : "Sessão criada: redirecione a pessoa para a url"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_NOT_ACTIVE (o Workspace nunca assinou)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "URL da página hospedada para trocar o cartão (nada de cartão passa pelo app)",
+        "tags" : [ "Billing" ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/cards" : {
@@ -11011,6 +11251,214 @@
         },
         "summary" : "Plano, estado, ciclo e entitlements do Workspace (Free quando não há assinatura vigente)",
         "tags" : [ "Monetization" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/subscription/cancel" : {
+      "post" : {
+        "operationId" : "cancelSubscription",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "Repassada ao provedor como chave de idempotência",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Assinatura CANCELED até o fim do ciclo"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_NOT_ACTIVE"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "Cancela no fim do ciclo (sem reembolso); idempotente",
+        "tags" : [ "Billing" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/subscription/plan" : {
+      "post" : {
+        "operationId" : "changePlan",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "Repassada ao provedor como chave de idempotência",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlanChoiceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Estado depois da troca (idempotente: repetir o plano não muda nada)"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_NOT_ACTIVE"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "Troca o plano: upgrade imediato (diferença cobrada) ou downgrade agendado para o fim do ciclo",
+        "tags" : [ "Billing" ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/subscription/resume" : {
+      "post" : {
+        "operationId" : "resumeSubscription",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workspaceId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "Repassada ao provedor como chave de idempotência",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description" : "Assinatura ACTIVE"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "WORKSPACE_NOT_FOUND"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "SUBSCRIPTION_NOT_ACTIVE"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "BILLING_UNAVAILABLE"
+          }
+        },
+        "summary" : "Desfaz o cancelamento antes do fim do ciclo; idempotente",
+        "tags" : [ "Billing" ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/subscription/trial" : {
