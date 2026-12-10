@@ -2,6 +2,7 @@ package com.smarthealthfinance.monetization.application.usecase;
 
 import com.smarthealthfinance.monetization.application.exception.BillingSyncException;
 import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
+import com.smarthealthfinance.monetization.application.exception.SubscriptionActiveException;
 import com.smarthealthfinance.monetization.application.port.BillingProvider;
 import com.smarthealthfinance.monetization.application.port.BillingSettings;
 import com.smarthealthfinance.monetization.application.service.BillingWebhookHandler;
@@ -75,6 +76,11 @@ public class ProcessBillingWebhooks {
             event.markFailed(e.code(), now);
             count("failed");
             log.warn("Billing webhook failed type={} code={}", event.eventType(), e.code());
+        } catch (SubscriptionActiveException e) {
+            // Uma segunda assinatura paga no mesmo Workspace (cobrança em dobro no provedor): alerta, não retentativa.
+            event.markFailed("SUBSCRIPTION_CONFLICT", now);
+            count("failed");
+            log.warn("Billing webhook failed type={} code=SUBSCRIPTION_CONFLICT", event.eventType());
         } catch (BillingUnavailableException e) {
             retry(event, "PROVIDER_UNAVAILABLE", now);
         } catch (RuntimeException e) {
