@@ -2,10 +2,13 @@ package com.smarthealthfinance.monetization.domain.model;
 
 import com.smarthealthfinance.identity.domain.valueobject.UserId;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
+import com.smarthealthfinance.monetization.domain.enums.BillingProviderCode;
 import com.smarthealthfinance.monetization.domain.enums.Plan;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionOrigin;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
 import com.smarthealthfinance.monetization.domain.exception.InvalidSubscriptionTransitionException;
+import com.smarthealthfinance.monetization.domain.valueobject.ProviderTerms;
+import com.smarthealthfinance.monetization.domain.valueobject.SubscriptionChange;
 import com.smarthealthfinance.monetization.domain.valueobject.SubscriptionId;
 import com.smarthealthfinance.shared.domain.Money;
 
@@ -20,6 +23,9 @@ import java.util.Optional;
  * já está devolve {@code false} (idempotente). O tempo vem de fora: o domínio não chama o relógio.
  */
 public class Subscription {
+
+    /** Carência de um pagamento que falhou: a primeira falha mais 7 dias (ADR-0045 §5, ADR-0047 §4). */
+    public static final Duration GRACE_PERIOD = Duration.ofDays(7);
 
     private final SubscriptionId id;
     private final WorkspaceId workspaceId;
@@ -38,11 +44,15 @@ public class Subscription {
     private final Instant createdAt;
     private Instant updatedAt;
     private final long version;
+    private final BillingProviderCode provider;
+    private final String providerSubscriptionId;
+    private final String providerCustomerId;
 
     private Subscription(SubscriptionId id, WorkspaceId workspaceId, Plan plan, SubscriptionStatus status,
                          SubscriptionOrigin origin, String catalogVersion, Money price, Instant currentPeriodStart,
                          Instant currentPeriodEnd, Instant graceEndsAt, boolean cancelAtPeriodEnd, Plan pendingPlan,
-                         Instant endedAt, UserId createdBy, Instant createdAt, Instant updatedAt, long version) {
+                         Instant endedAt, UserId createdBy, Instant createdAt, Instant updatedAt, long version,
+                         BillingProviderCode provider, String providerSubscriptionId, String providerCustomerId) {
         this.id = Objects.requireNonNull(id, "id");
         this.workspaceId = Objects.requireNonNull(workspaceId, "workspaceId");
         this.plan = Objects.requireNonNull(plan, "plan");
@@ -60,6 +70,12 @@ public class Subscription {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
         this.version = version;
+        this.provider = provider;
+        this.providerSubscriptionId = providerSubscriptionId;
+        this.providerCustomerId = providerCustomerId;
+        if ((provider == null) != (providerSubscriptionId == null)) {
+            throw new IllegalArgumentException("provider and providerSubscriptionId go together");
+        }
         if (plan == Plan.FREE) {
             throw new IllegalArgumentException("FREE has no subscription");
         }
@@ -85,7 +101,26 @@ public class Subscription {
         }
         return new Subscription(id, workspaceId, plan, SubscriptionStatus.TRIALING, SubscriptionOrigin.TRIAL,
                 catalogVersion, null, now, now.plus(Duration.ofDays(trialDays)), null, false, null, null, createdBy,
-                now, now, 0);
+                now, now, 0, null, null, null);
+    }
+
+    /**
+     * Assinatura nascida do checkout do provedor (ADR-0047 §5.1, §5.2): {@code TRIALING} (primeira cobrança no fim do
+     * trial) ou {@code ACTIVE} (cobrada na hora), com o plano, o ciclo e o preço que o provedor contratou. Cancelamento
+     * e downgrade chegam depois, pelo webhook ou pela reconciliação.
+     */
+    public static Subscription startFromProvider(SubscriptionId id, WorkspaceId workspaceId, UserId createdBy,
+                                                 BillingProviderCode provider, String providerSubscriptionId,
+                                                 String providerCustomerId, ProviderTerms terms,
+                                                 String catalogVersion, Instant now) {
+        if (terms.status() != SubscriptionStatus.TRIALING && terms.status() != SubscriptionStatus.ACTIVE) {
+            throw new IllegalArgumentException("a provider subscription starts TRIALING or ACTIVE");
+        }
+        Objects.requireNonNull(provider, "provider");
+        Objects.requireNonNull(providerSubscriptionId, "providerSubscriptionId");
+        return new Subscription(id, workspaceId, terms.plan(), terms.status(), SubscriptionOrigin.PROVIDER,
+                catalogVersion, terms.price(), terms.periodStart(), terms.periodEnd(), null, false, null, null,
+                createdBy, now, now, 0, provider, providerSubscriptionId, providerCustomerId);
     }
 
     public static Subscription restore(SubscriptionId id, WorkspaceId workspaceId, Plan plan,
@@ -94,9 +129,21 @@ public class Subscription {
                                        Instant graceEndsAt, boolean cancelAtPeriodEnd, Plan pendingPlan,
                                        Instant endedAt, UserId createdBy, Instant createdAt, Instant updatedAt,
                                        long version) {
+        return restore(id, workspaceId, plan, status, origin, catalogVersion, price, currentPeriodStart,
+                currentPeriodEnd, graceEndsAt, cancelAtPeriodEnd, pendingPlan, endedAt, createdBy, createdAt,
+                updatedAt, version, null, null, null);
+    }
+
+    public static Subscription restore(SubscriptionId id, WorkspaceId workspaceId, Plan plan,
+                                       SubscriptionStatus status, SubscriptionOrigin origin, String catalogVersion,
+                                       Money price, Instant currentPeriodStart, Instant currentPeriodEnd,
+                                       Instant graceEndsAt, boolean cancelAtPeriodEnd, Plan pendingPlan,
+                                       Instant endedAt, UserId createdBy, Instant createdAt, Instant updatedAt,
+                                       long version, BillingProviderCode provider, String providerSubscriptionId,
+                                       String providerCustomerId) {
         return new Subscription(id, workspaceId, plan, status, origin, catalogVersion, price, currentPeriodStart,
                 currentPeriodEnd, graceEndsAt, cancelAtPeriodEnd, pendingPlan, endedAt, createdBy, createdAt,
-                updatedAt, version);
+                updatedAt, version, provider, providerSubscriptionId, providerCustomerId);
     }
 
     /**
@@ -236,6 +283,98 @@ public class Subscription {
         return true;
     }
 
+    /**
+     * O Workspace assinou durante o trial opt-in (ADR-0047 §5.2): a linha do trial termina, qualquer que seja o prazo
+     * que ainda lhe restava, e a assinatura do provedor nasce em outra linha.
+     *
+     * @return false se já estava EXPIRED
+     */
+    public boolean convertTrial(Instant now) {
+        if (status == SubscriptionStatus.EXPIRED) {
+            return false;
+        }
+        if (origin != SubscriptionOrigin.TRIAL || status != SubscriptionStatus.TRIALING) {
+            throw new InvalidSubscriptionTransitionException(status, "convertTrial");
+        }
+        status = SubscriptionStatus.EXPIRED;
+        graceEndsAt = null;
+        endedAt = now;
+        touch(now);
+        return true;
+    }
+
+    /**
+     * Aplica o que o provedor diz (webhook, confirmação do checkout, troca de plano, cancelamento, reconciliação). O
+     * provedor é a fonte do estado, mas quem o valida é o domínio (ADR-0047 §4.4):
+     * <ul>
+     *   <li>EXPIRED é terminal: nada muda;</li>
+     *   <li>o fim no provedor expira na hora, mesmo antes do prazo local;</li>
+     *   <li>um salto que o ciclo de vida não tem (TRIALING para PAST_DUE ou CANCELED, PAST_DUE para CANCELED) passa
+     *       por ACTIVE, que é o que de fato aconteceu entre os dois estados;</li>
+     *   <li>voltar a TRIALING não existe: lança {@link InvalidSubscriptionTransitionException}.</li>
+     * </ul>
+     * A carência nasce na primeira vez que se vê o PAST_DUE: {@code now} mais {@link #GRACE_PERIOD}.
+     */
+    public SubscriptionChange syncWithProvider(ProviderTerms terms, Instant now) {
+        if (origin != SubscriptionOrigin.PROVIDER) {
+            throw new InvalidSubscriptionTransitionException(status, "syncWithProvider");
+        }
+        SubscriptionStatus beforeStatus = status;
+        Plan beforePlan = plan;
+        Plan beforePending = pendingPlan;
+        if (status == SubscriptionStatus.EXPIRED) {
+            return SubscriptionChange.unchanged(beforeStatus, beforePlan, beforePending);
+        }
+        SubscriptionStatus target = terms.status();
+        if (target == SubscriptionStatus.EXPIRED) {
+            status = SubscriptionStatus.EXPIRED;
+            graceEndsAt = null;
+            endedAt = now;
+            touch(now);
+            return new SubscriptionChange(true, beforeStatus, beforePlan, beforePending);
+        }
+        if (target == SubscriptionStatus.TRIALING && status != SubscriptionStatus.TRIALING) {
+            throw new InvalidSubscriptionTransitionException(status, "syncToTrialing");
+        }
+        if (!terms.periodEnd().isAfter(terms.periodStart())) {
+            throw new IllegalArgumentException("period must end after it starts");
+        }
+        if (terms.plan() == Plan.FREE
+                || (terms.pendingPlan() != null && (terms.plan() != Plan.PRO || terms.pendingPlan() != Plan.PLUS))) {
+            throw new IllegalArgumentException("invalid plan or scheduled downgrade from the provider");
+        }
+
+        Instant newGrace = switch (target) {
+            case PAST_DUE -> status == SubscriptionStatus.PAST_DUE ? graceEndsAt : now.plus(GRACE_PERIOD);
+            default -> null;
+        };
+        boolean newCancel = switch (target) {
+            case ACTIVE -> false;
+            case CANCELED -> true;
+            default -> terms.cancelAtPeriodEnd();
+        };
+        Money newPrice = terms.price() != null ? terms.price() : price;
+        Plan newPending = target == SubscriptionStatus.CANCELED ? null : terms.pendingPlan();
+
+        boolean changed = target != status || terms.plan() != plan || newPending != pendingPlan
+                || newCancel != cancelAtPeriodEnd || !terms.periodStart().equals(currentPeriodStart)
+                || !terms.periodEnd().equals(currentPeriodEnd) || !Objects.equals(newPrice, price)
+                || !Objects.equals(newGrace, graceEndsAt);
+        if (!changed) {
+            return SubscriptionChange.unchanged(beforeStatus, beforePlan, beforePending);
+        }
+        status = target;
+        plan = terms.plan();
+        pendingPlan = newPending;
+        cancelAtPeriodEnd = newCancel;
+        currentPeriodStart = terms.periodStart();
+        currentPeriodEnd = terms.periodEnd();
+        price = newPrice;
+        graceEndsAt = newGrace;
+        touch(now);
+        return new SubscriptionChange(true, beforeStatus, beforePlan, beforePending);
+    }
+
     /** Fim do direito: o fim do ciclo (TRIALING, CANCELED) ou da carência (PAST_DUE); sem prazo no ACTIVE/EXPIRED. */
     public Optional<Instant> deadline() {
         return switch (status) {
@@ -276,4 +415,7 @@ public class Subscription {
     public Instant createdAt() { return createdAt; }
     public Instant updatedAt() { return updatedAt; }
     public long version() { return version; }
+    public Optional<BillingProviderCode> provider() { return Optional.ofNullable(provider); }
+    public Optional<String> providerSubscriptionId() { return Optional.ofNullable(providerSubscriptionId); }
+    public Optional<String> providerCustomerId() { return Optional.ofNullable(providerCustomerId); }
 }

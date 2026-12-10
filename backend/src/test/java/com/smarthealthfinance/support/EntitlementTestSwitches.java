@@ -3,6 +3,7 @@ package com.smarthealthfinance.support;
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.port.EntitlementReader;
 import com.smarthealthfinance.monetization.application.port.MonetizationSettings;
+import com.smarthealthfinance.monetization.domain.enums.BillingProviderCode;
 import com.smarthealthfinance.monetization.application.service.SubscriptionEntitlements;
 import com.smarthealthfinance.monetization.domain.model.Subscription;
 import com.smarthealthfinance.monetization.domain.repository.SubscriptionRepository;
@@ -16,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Chaves de teste do módulo de monetização, no contexto compartilhado das ITs (sem contexto novo por classe):
@@ -99,6 +101,21 @@ public class EntitlementTestSwitches {
 					}
 				}
 				return real.findCurrent(workspaceId);
+			}
+
+			@Override
+			public Optional<Subscription> findCurrentForUpdate(WorkspaceId workspaceId) {
+				return real.findCurrentForUpdate(workspaceId);
+			}
+
+			@Override
+			public Optional<Subscription> findByProviderRefForUpdate(String providerSubscriptionId) {
+				return real.findByProviderRefForUpdate(providerSubscriptionId);
+			}
+
+			@Override
+			public List<Subscription> findReconcilable(BillingProviderCode provider, UUID afterId, int limit) {
+				return real.findReconcilable(provider, afterId, limit);
 			}
 
 			@Override

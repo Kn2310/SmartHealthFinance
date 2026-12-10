@@ -42,6 +42,8 @@ public final class IdentityTables {
 		jdbc.update("delete from ai_usage");
 		jdbc.update("delete from subscription_audit");
 		jdbc.update("delete from subscriptions");
+		jdbc.update("delete from billing_customers");
+		jdbc.update("delete from billing_webhook_events");
 		jdbc.update("delete from consent_audit");
 		jdbc.update("delete from consents");
 		jdbc.update("delete from goals");

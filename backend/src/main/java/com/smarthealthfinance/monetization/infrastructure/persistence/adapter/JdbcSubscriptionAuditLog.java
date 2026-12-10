@@ -27,10 +27,11 @@ public class JdbcSubscriptionAuditLog implements SubscriptionAuditLog {
         UserId actor = entry.actor();
         jdbc.update("""
                 insert into subscription_audit (id, subscription_id, workspace_id, from_status, to_status, plan, cause,
-                                                actor_user_id, occurred_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                actor_user_id, occurred_at, provider_event_id)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, entry.id(), subscription.id().value(), subscription.workspaceId().value(),
                 from == null ? null : from.name(), subscription.status().name(), subscription.plan().name(),
-                entry.cause().name(), actor == null ? null : actor.value(), Timestamp.from(entry.occurredAt()));
+                entry.cause().name(), actor == null ? null : actor.value(), Timestamp.from(entry.occurredAt()),
+                entry.providerEventId());
     }
 }
