@@ -475,7 +475,17 @@ billing (sandbox) → D UI de plano e uso → E operação, staging e privacidad
   0024, 0039 e 0040 e 2026-12-02 aos ADRs 0040 e 0046 (guard da versão do catálogo)
   - pendente: ligar a flag com as telas e o E2E (Parte D); `MONETIZATION_ENFORCEMENT` no compose/staging (Parte E);
     escolher catálogo pela versão gravada junto com o `plans-v2`; `RECORD_FIELDS` dos schemas novos (Parte D)
-- [ ] billing abstraction
+- [x] billing abstraction (Parte C, ADR-0047, `feature/billing-provider`): porta `BillingProvider` com adapter
+  Stripe (stripe-java 34.2.0, só sandbox: recusa chave que não seja `sk_test_`/`rk_test_` e evento `livemode`) e
+  adapter simulado (padrão no CI e nos testes); V28 (`billing_customers`, `billing_webhook_events`, colunas do provedor
+  em `subscriptions`, `provider_event_id` na auditoria); checkout hospedado (só cartão), confirmação no retorno,
+  troca de plano (upgrade imediato, downgrade agendado, troca livre no trial), cancelar/retomar, troca de cartão na
+  página da Stripe; `POST /webhooks/billing/stripe` assinado, gravado sem payload e processado por job com backoff;
+  reconciliação horária; expiração consulta o provedor; adendos 2026-12-10 aos ADRs 0044, 0045, 0046 e 0047;
+  roteiro `docs/runbooks/billing-sandbox.md`
+  - pendente: o usuário rodar o roteiro de sandbox (mínimo do `trial_end`, troca no trial, schedule do downgrade,
+    test clocks); telas e rotas BFF, upgrade pendente de pagamento (Parte D); Caddy, variáveis do staging, alerta de
+    `FAILED` e de divergência (Parte E); NFS-e e fiscal (M14)
 
 ## M13 Hardening
 

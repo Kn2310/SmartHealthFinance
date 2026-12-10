@@ -285,6 +285,43 @@ Comparativo feito em 2026-12-10, só com a documentação oficial (preços de ta
 ADR-0044, ADR-0045, ADR-0046; `05.4.1`, `05.6` (Billing), `05.7`, `05.12`. Documentação oficial da Stripe (Checkout
 Subscriptions, Billing Portal deep links, Prorations, Subscription Schedules, Webhooks, Testing).
 
+## Adendo (2026-12-10, revisão da Parte C, aprovado pelo usuário)
+
+Decisões tomadas depois da revisão da implementação; o texto acima não foi reescrito.
+
+1. **Expiração de linhas do provedor (§5.7, §7).** Antes de expirar uma linha com `provider_subscription_id`
+   vencida (fim do trial do provedor, fim do ciclo cancelado ou da carência), o job consulta a Stripe (`fetch`) e
+   aplica o snapshot pelo mesmo ponto único (`SubscriptionSync`, causa `RECONCILED` quando algo muda). Só expira se o
+   prazo continuar vencido. Com a Stripe indisponível, espera `shf.billing.expiry-grace-margin` (padrão 24 h) além do
+   prazo e então expira. `EXPIRED` continua terminal. Carência local vencida com a Stripe ainda em `past_due` expira.
+2. **Metadata (§4).** A Stripe recebe só `workspaceId` e `plan` (mais o e-mail do customer, como no §4). Quando o
+   webhook cria a linha, `created_by` é o OWNER do Workspace; na confirmação pelo retorno, quem confirmou.
+3. **Saltos do provedor (§4).** `TRIALING → PAST_DUE` e `PAST_DUE → CANCELED` são aplicados em dois passos via
+   `ACTIVE`, cada um com auditoria e evento e o mesmo `provider_event_id` (adendo no ADR-0045 §5).
+4. **Trial do provedor (§4, §5.4, §5.5).** Cancelar, retomar e trocar de plano valem em `ACTIVE` e em `TRIALING`
+   (origem `PROVIDER`); `PAST_DUE` continua `409 SUBSCRIPTION_NOT_ACTIVE`. Mapeamento: `trialing` +
+   `cancel_at_period_end` → `CANCELED` até o fim do trial; retomar volta a `TRIALING`. A troca de plano no trial é
+   imediata, nos dois sentidos, com `proration_behavior=none` (sem fatura até o fim do trial).
+5. **Ajustes de implementação registrados:**
+   - só cartão via `allowed_payment_method_types=[card]`, porque a API `2026-09-30.endive` em diante recusa
+     `payment_method_types` no Checkout (§1);
+   - `shf.billing.min-trial-end` padrão 48 h (a confirmar no roteiro de sandbox, §5.2);
+   - V28: `provider` aceita também `SIMULATED` (adapter de testes) e `subscription_audit.cause` passa a `varchar(32)`
+     (§8);
+   - webhooks: o job reserva o lote em transação curta (`SKIP LOCKED` + lease em `next_attempt_at`) e chama a
+     Stripe fora da transação; `BillingSyncException` nas rotas do usuário → `409 CONFLICT`;
+   - `shf.billing.simulated.auto-pay=true` só é aceito nos perfis `local`, `dev` e `test`;
+   - upgrade com pagamento pendente (`pending_if_incomplete`): a rota responde 200 com o plano real (o antigo) e a
+     Parte D compara o plano devolvido com o pedido;
+   - `CANCELED → PAST_DUE` também em dois passos via `ACTIVE`; transição ou snapshot que o domínio recusa vira
+     `FAILED` sem retentativa;
+   - snapshot com fim de ciclo anterior ao já aplicado é ignorado (exceto o fim da assinatura no provedor);
+   - o lease do job de webhooks conta como tentativa (evento que nunca conclui chega a `FAILED`) e a gravação só
+     altera evento ainda `PENDING`;
+   - customer criado com chave de idempotência por Workspace (`shf:customer:<workspaceId>`);
+   - o job de expiração trata cada linha isoladamente; falha conta em `shf.subscriptions.expiry.failures`;
+   - o OWNER do Workspace é obtido pelo `WorkspaceAccessGuard.ownerOf` (só leitura, sem checar membership).
+
 ## Date
 
 2026-12-10
