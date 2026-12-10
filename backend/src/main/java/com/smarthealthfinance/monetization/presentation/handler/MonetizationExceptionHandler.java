@@ -1,5 +1,10 @@
 package com.smarthealthfinance.monetization.presentation.handler;
 
+import com.smarthealthfinance.monetization.application.exception.BillingUnavailableException;
+import com.smarthealthfinance.monetization.application.exception.CheckoutNotFoundException;
+import com.smarthealthfinance.monetization.application.exception.InvalidWebhookException;
+import com.smarthealthfinance.monetization.application.exception.SubscriptionActiveException;
+import com.smarthealthfinance.monetization.application.exception.SubscriptionNotActiveException;
 import com.smarthealthfinance.monetization.application.exception.TrialNotAvailableException;
 import com.smarthealthfinance.shared.domain.EntitlementRequiredException;
 import com.smarthealthfinance.shared.presentation.error.ApiError;
@@ -21,6 +26,38 @@ public class MonetizationExceptionHandler {
     @ExceptionHandler(TrialNotAvailableException.class)
     ResponseEntity<ApiError> trialNotAvailable() {
         ErrorCode code = ErrorCode.TRIAL_NOT_AVAILABLE;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    @ExceptionHandler(BillingUnavailableException.class)
+    ResponseEntity<ApiError> billingUnavailable() {
+        ErrorCode code = ErrorCode.BILLING_UNAVAILABLE;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    @ExceptionHandler(SubscriptionActiveException.class)
+    ResponseEntity<ApiError> subscriptionActive() {
+        ErrorCode code = ErrorCode.SUBSCRIPTION_ACTIVE;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    @ExceptionHandler(SubscriptionNotActiveException.class)
+    ResponseEntity<ApiError> subscriptionNotActive() {
+        ErrorCode code = ErrorCode.SUBSCRIPTION_NOT_ACTIVE;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    @ExceptionHandler(CheckoutNotFoundException.class)
+    ResponseEntity<ApiError> checkoutNotFound() {
+        ErrorCode code = ErrorCode.CHECKOUT_NOT_FOUND;
+        return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
+    }
+
+    /** Webhook recusado: assinatura inválida, {@code livemode} ou corpo grande demais. Nunca ecoa o corpo. */
+    @ExceptionHandler(InvalidWebhookException.class)
+    ResponseEntity<ApiError> invalidWebhook(InvalidWebhookException e) {
+        ErrorCode code = e.reason() == InvalidWebhookException.Reason.TOO_LARGE ? ErrorCode.PAYLOAD_TOO_LARGE
+                : ErrorCode.MALFORMED_REQUEST;
         return ResponseEntity.status(code.status()).body(ApiErrors.of(code));
     }
 
