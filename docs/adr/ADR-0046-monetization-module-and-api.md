@@ -97,6 +97,13 @@ CopilotAllowance(dailyQuestions, monthlyQuestions, monthlyInputTokens, ratePerMi
 `to_status`, `plan`, `cause` (`TRIAL_STARTED`, `PERIOD_ENDED`, `GRACE_ENDED`, `SUPPORT`, `PROVIDER`), `actor_user_id`
 (nulo no job), `occurred_at`. Retenção de 5 anos após o fim (ADR-0045 §11), aplicada no M13 com as demais.
 
+**Adendo (2026-12-10, ADR-0047 §8, aprovado pelo usuário):** a V28, só aditiva, acrescenta:
+- em `subscriptions`: `provider`, `provider_subscription_id` (único quando não nulo) e `provider_customer_id`;
+- as tabelas `billing_customers` e `billing_webhook_events`;
+- em `subscription_audit`: `provider_event_id`.
+
+O check `ck_subscription_audit_cause` é recriado com as causas novas do §6.
+
 ### 5. API (todas sob autenticação; as do Workspace exigem membership e seguem a regra do 404)
 
 | Método e caminho | Resposta |
@@ -141,6 +148,13 @@ CopilotAllowance(dailyQuestions, monthlyQuestions, monthlyInputTokens, ratePerMi
 - `entitlements.changed`: `plan`, `catalogVersion`, `effectiveAt`. Emitido quando o plano efetivo muda (início e fim do
   trial, expiração).
 - Sem consumidor no MVP (ADR-0045 §9).
+- **Adendo (2026-12-10, ADR-0047 §9, aprovado pelo usuário):** `cause` ganha valores novos, e o formato do payload
+  continua o mesmo (mudança aditiva, v1):
+  - `CHECKOUT_COMPLETED`, `TRIAL_CONVERTED`, `PLAN_CHANGED`, `DOWNGRADE_SCHEDULED`;
+  - `CANCEL_REQUESTED`, `RESUMED`;
+  - `PAYMENT_FAILED`, `PAYMENT_RECOVERED`, `RECONCILED`.
+
+  O `entitlements.changed` também sai quando o plano efetivo muda por ação do provedor.
 
 ### 7. Job de expiração
 

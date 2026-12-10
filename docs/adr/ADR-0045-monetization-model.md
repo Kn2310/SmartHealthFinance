@@ -110,6 +110,10 @@ pontuação nem no Health:
 - **Downgrade** (Pro → Plus): agendado para o fim do ciclo. A assinatura guarda o plano agendado
   (ex.: `pendingPlan`; Parte B).
 - `PAST_DUE` não vai direto a `CANCELED`; `TRIALING → ACTIVE` depende do provedor (Parte C).
+- **Adendo (2026-12-10, ADR-0047 §5, aprovado pelo usuário):** assinar durante o trial encerra a linha do trial
+  (`EXPIRED`, causa `TRIAL_CONVERTED`) e abre a assinatura do provedor em `TRIALING`, no plano escolhido, até a data
+  original do fim do trial; a primeira cobrança cai nessa data e o pagamento leva a `ACTIVE`. Se faltar menos que o
+  mínimo da Stripe, a cobrança é imediata. O trial continua opt-in, sem cartão e uma vez por Workspace.
 - **Cancelamento**: no fim do ciclo pago, sem reembolso proporcional no MVP.
 - **Ao rebaixar para o Free**: nenhum dado é apagado.
   - Copilot: novas perguntas bloqueadas; o histórico (se houver `COPILOT_HISTORY`) continua listável, legível e
