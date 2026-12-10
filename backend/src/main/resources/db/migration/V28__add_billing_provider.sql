@@ -8,7 +8,7 @@ alter table subscriptions
   add column provider_customer_id      varchar(128),
   add constraint ck_subscriptions_provider check (provider is null or provider in ('STRIPE', 'SIMULATED')),
   -- Só a origem PROVIDER carrega o provedor (nulo no trial e no suporte) e sempre com a referência da assinatura.
-  add constraint ck_subscriptions_provider_origin check ((origin = 'PROVIDER') = (provider is not null)),
+  add constraint ck_subscriptions_provider_origin check (provider is null or origin = 'PROVIDER'),
   add constraint ck_subscriptions_provider_ref check ((provider is null) = (provider_subscription_id is null));
 
 -- Uma assinatura do provedor corresponde a no máximo uma linha.
