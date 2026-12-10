@@ -78,6 +78,12 @@ class BillingApiIT extends IntegrationTest {
 	MeterRegistry meters;
 
 	@Autowired
+	com.smarthealthfinance.monetization.domain.repository.BillingWebhookEvents webhookEvents;
+
+	@Autowired
+	com.smarthealthfinance.identity.application.service.WorkspaceAccessGuard accessGuard;
+
+	@Autowired
 	com.smarthealthfinance.monetization.application.service.BillingWebhookQueue queue;
 
 	private String workspace;
@@ -461,7 +467,7 @@ class BillingApiIT extends IntegrationTest {
 		processWebhooks.execute();
 		assertThat(count("subscriptions")).isEqualTo(1);
 		assertThat(jdbc.queryForObject("select created_by::text from subscriptions", String.class))
-				.as("sem pessoa logada, a assinatura é de quem pediu o checkout")
+				.as("sem pessoa logada, created_by é o OWNER do Workspace (a Ana; só existe o papel OWNER)")
 				.isEqualTo(jdbc.queryForObject("select id::text from users", String.class));
 
 		// Um evento velho (invoice.paid) chega depois da falha: vale o estado atual do provedor, não o do evento.
@@ -804,7 +810,7 @@ class BillingApiIT extends IntegrationTest {
 
 		assertThat(jdbc.queryForMap("select status, current_period_end > now() as renewed from subscriptions where "
 				+ "origin = 'PROVIDER'")).containsEntry("status", "ACTIVE").containsEntry("renewed", true);
-		assertThat(causes().get(causes().size() - 1)).isEqualTo("RECONCILED");
+		assertThat(causes().get(causes().size() - 1)).as("a causa é a deduzida, não RECONCILED").isEqualTo("PROVIDER");
 	}
 
 	@Test
@@ -832,10 +838,10 @@ class BillingApiIT extends IntegrationTest {
 		makeProviderDue(2);
 		simulated.endSubscription(ref);
 
-		assertThat(expire.execute()).isEqualTo(1);
+		assertThat(expire.execute()).as("encerrada pelo provedor, não pelo job: não conta").isZero();
 
 		assertThat(jdbc.queryForObject("select status from subscriptions", String.class)).isEqualTo("EXPIRED");
-		assertThat(causes().get(causes().size() - 1)).isEqualTo("RECONCILED");
+		assertThat(causes().get(causes().size() - 1)).isEqualTo("PROVIDER");
 		assertThat(expire.execute()).as("terminal: nada mais a fazer").isZero();
 	}
 
@@ -880,15 +886,89 @@ class BillingApiIT extends IntegrationTest {
 		post(signedEvent("customer.subscription.updated", "sub_sim_qualquer"));
 
 		var first = queue.claim(com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED,
-				Instant.now(), 10, Duration.ofMinutes(2));
+				Instant.now(), 10, Duration.ofMinutes(2), 10);
 		var second = queue.claim(com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED,
-				Instant.now(), 10, Duration.ofMinutes(2));
+				Instant.now(), 10, Duration.ofMinutes(2), 10);
 
 		assertThat(first).hasSize(1);
 		assertThat(second).as("a reserva esconde o evento da fila").isEmpty();
 		assertThat(jdbc.queryForObject("select status from billing_webhook_events", String.class)).isEqualTo("PENDING");
 		assertThat(jdbc.queryForObject("select next_attempt_at > now() + interval '1 minute' from "
 				+ "billing_webhook_events", Boolean.class)).isTrue();
+	}
+
+	@Test
+	void anExpiredLeaseReclaimsTheEventAndCountsEachAttemptAndALateSaveNeverOverwritesAFinishedEvent() throws Exception {
+		post(signedEvent("customer.subscription.updated", "sub_sim_qualquer"));
+		var sim = com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED;
+
+		var first = queue.claim(sim, Instant.now(), 10, Duration.ofMinutes(2), 10);
+		assertThat(first).hasSize(1);
+		assertThat(first.get(0).attempts()).isEqualTo(1);
+		assertThat(queue.claim(sim, Instant.now(), 10, Duration.ofMinutes(2), 10)).as("ainda reservado").isEmpty();
+
+		jdbc.update("update billing_webhook_events set next_attempt_at = now() - interval '1 second'");
+		var second = queue.claim(sim, Instant.now(), 10, Duration.ofMinutes(2), 10);
+		assertThat(second).as("a reserva venceu: volta à fila").hasSize(1);
+		assertThat(second.get(0).attempts()).isEqualTo(2);
+
+		second.get(0).markProcessed(Instant.now());
+		webhookEvents.save(second.get(0));
+		first.get(0).markFailed("TARDIO", Instant.now());
+		webhookEvents.save(first.get(0));
+
+		assertThat(jdbc.queryForMap("select status, attempts, last_error_code from billing_webhook_events"))
+				.containsEntry("status", "PROCESSED").containsEntry("attempts", 2).containsEntry("last_error_code", null);
+	}
+
+	@Test
+	void anEventThatKeepsKillingTheWorkerEndsAsFailedAfterTheMaximumAttempts() throws Exception {
+		post(signedEvent("customer.subscription.updated", "sub_sim_qualquer"));
+		jdbc.update("update billing_webhook_events set attempts = 10");
+
+		var claimed = queue.claim(com.smarthealthfinance.monetization.domain.enums.BillingProviderCode.SIMULATED,
+				Instant.now(), 10, Duration.ofMinutes(2), 10);
+
+		assertThat(claimed).isEmpty();
+		assertThat(jdbc.queryForMap("select status, last_error_code from billing_webhook_events"))
+				.containsEntry("status", "FAILED").containsEntry("last_error_code", "LEASE_EXPIRED");
+	}
+
+	@Test
+	void aCanceledSubscriptionTheProviderSaysIsPastDueResumesThenFailsWithTheSameEvent() throws Exception {
+		String ref = subscribe("PLUS");
+		post(SUBSCRIPTION + "/cancel", workspace);
+		simulated.failPayment(ref);
+		SignedEvent failed = signedEvent("invoice.payment_failed", ref);
+
+		post(failed);
+		processWebhooks.execute();
+
+		assertThat(jdbc.queryForList("select from_status || '>' || to_status || ':' || cause from subscription_audit "
+				+ "where provider_event_id = ?", String.class, failed.eventId()))
+				.containsExactlyInAnyOrder("CANCELED>ACTIVE:RESUMED", "ACTIVE>PAST_DUE:PAYMENT_FAILED");
+		assertThat(jdbc.queryForObject("select status from subscriptions", String.class)).isEqualTo("PAST_DUE");
+	}
+
+	@Test
+	void aTransitionTheProviderCannotMakeFailsTheEventAtOnceWithoutRetrying() throws Exception {
+		String ref = subscribe("PLUS");
+		simulated.forceState(ref, com.smarthealthfinance.monetization.domain.enums.ProviderState.TRIALING);
+
+		post(signedEvent("customer.subscription.updated", ref));
+		processWebhooks.execute();
+
+		assertThat(jdbc.queryForMap("select status, attempts, last_error_code from billing_webhook_events"))
+				.containsEntry("status", "FAILED").containsEntry("attempts", 1)
+				.containsEntry("last_error_code", "INVALID_TRANSITION");
+		assertThat(jdbc.queryForObject("select status from subscriptions", String.class)).isEqualTo("ACTIVE");
+	}
+
+	@Test
+	void theOwnerOfAnUnknownWorkspaceIsNotFound() {
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> accessGuard.ownerOf(
+				new com.smarthealthfinance.identity.domain.valueobject.WorkspaceId(UUID.randomUUID())))
+				.isInstanceOf(com.smarthealthfinance.identity.application.exception.WorkspaceNotFoundException.class);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

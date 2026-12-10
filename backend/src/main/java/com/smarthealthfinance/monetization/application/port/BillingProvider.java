@@ -24,11 +24,12 @@ public interface BillingProvider {
 
     /**
      * Cria o cliente do provedor para o Workspace (um por Workspace; só o id do Workspace e o e-mail do pagador vão ao
-     * provedor).
+     * provedor). Idempotente por Workspace: o adapter usa uma chave determinística do Workspace, para que uma repetição
+     * (a gravação local falhou depois da criação) não deixe um cliente órfão.
      *
      * @throws BillingUnavailableException provedor fora
      */
-    String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey);
+    String createCustomer(WorkspaceId workspaceId, String payerEmail);
 
     /**
      * Cria a sessão de checkout hospedado para o cliente já criado.

@@ -64,17 +64,19 @@ public class BillingWebhookEvent {
     }
 
     /**
-     * Reserva o evento para quem o pegou: até {@code until} ninguém mais o vê como devido. Se o processamento morrer no
-     * meio, o evento volta à fila quando a reserva vence (sem coluna nova).
+     * Reserva o evento para quem o pegou e conta a tentativa: até {@code until} ninguém mais o vê como devido. Se o
+     * processamento morrer no meio (inclusive a JVM), o evento volta à fila quando a reserva vence com a tentativa já
+     * contada, então um evento que sempre mata o processo chega ao limite e vira FAILED. Os demais métodos não contam de
+     * novo.
      */
     public void lease(Instant until) {
         requirePending();
+        attempts++;
         nextAttemptAt = until;
     }
 
     public void markProcessed(Instant now) {
         requirePending();
-        attempts++;
         status = WebhookEventStatus.PROCESSED;
         lastErrorCode = null;
         processedAt = now;
@@ -83,7 +85,6 @@ public class BillingWebhookEvent {
     /** Tipo fora da lista ou objeto que não é nosso. O código diz por que, sem mensagem do provedor. */
     public void markIgnored(String code, Instant now) {
         requirePending();
-        attempts++;
         status = WebhookEventStatus.IGNORED;
         lastErrorCode = code;
         processedAt = now;
@@ -92,7 +93,6 @@ public class BillingWebhookEvent {
     /** Falha que repetir não resolve: vai direto a FAILED. */
     public void markFailed(String code, Instant now) {
         requirePending();
-        attempts++;
         status = WebhookEventStatus.FAILED;
         lastErrorCode = code;
         processedAt = now;
@@ -105,7 +105,6 @@ public class BillingWebhookEvent {
      */
     public boolean retryLater(String code, Instant now, int maxAttempts) {
         requirePending();
-        attempts++;
         lastErrorCode = code;
         if (attempts >= maxAttempts) {
             status = WebhookEventStatus.FAILED;

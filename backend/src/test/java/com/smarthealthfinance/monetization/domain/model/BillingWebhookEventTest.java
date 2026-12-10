@@ -36,11 +36,13 @@ class BillingWebhookEventTest {
 		BillingWebhookEvent event = pending();
 
 		for (int attempt = 1; attempt < 10; attempt++) {
+			event.lease(NOW.plusSeconds(120));
 			assertThat(event.retryLater("PROVIDER_UNAVAILABLE", NOW, 10)).isFalse();
 			assertThat(event.status()).isEqualTo(WebhookEventStatus.PENDING);
 			assertThat(event.attempts()).isEqualTo(attempt);
 			assertThat(event.nextAttemptAt()).isEqualTo(NOW.plus(BillingWebhookEvent.backoff(attempt)));
 		}
+		event.lease(NOW.plusSeconds(120));
 		assertThat(event.retryLater("PROVIDER_UNAVAILABLE", NOW, 10)).as("décima tentativa").isTrue();
 		assertThat(event.status()).isEqualTo(WebhookEventStatus.FAILED);
 		assertThat(event.attempts()).isEqualTo(10);
@@ -48,9 +50,23 @@ class BillingWebhookEventTest {
 	}
 
 	@Test
+	void theLeaseCountsTheAttemptAndHidesTheEventUntilItExpires() {
+		BillingWebhookEvent event = pending();
+
+		event.lease(NOW.plusSeconds(120));
+		event.lease(NOW.plusSeconds(300));
+
+		assertThat(event.attempts()).as("cada reserva é uma tentativa, mesmo que o processamento morra").isEqualTo(2);
+		assertThat(event.nextAttemptAt()).isEqualTo(NOW.plusSeconds(300));
+		assertThat(event.status()).isEqualTo(WebhookEventStatus.PENDING);
+	}
+
+	@Test
 	void processedIgnoredAndFailedAreFinal() {
 		BillingWebhookEvent processed = pending();
+		processed.lease(NOW.plusSeconds(120));
 		processed.markProcessed(NOW);
+		assertThat(processed.attempts()).as("a tentativa é contada na reserva, uma vez só").isEqualTo(1);
 		assertThat(processed.status()).isEqualTo(WebhookEventStatus.PROCESSED);
 		assertThat(processed.processedAt()).isEqualTo(NOW);
 		assertThatThrownBy(() -> processed.markProcessed(NOW)).isInstanceOf(IllegalStateException.class);

@@ -99,7 +99,7 @@ public class SimulatedBillingProvider implements BillingProvider {
     // --- porta ---------------------------------------------------------------------------------------------------
 
     @Override
-    public synchronized String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey) {
+    public synchronized String createCustomer(WorkspaceId workspaceId, String payerEmail) {
         requireAvailable("createCustomer");
         return "cus_sim_" + nextId();
     }
@@ -263,6 +263,11 @@ public class SimulatedBillingProvider implements BillingProvider {
     /** O provedor encerrou a assinatura (fim do ciclo cancelado, ou tentativas esgotadas): estado CANCELED. */
     public synchronized void endSubscription(String subscriptionRef) {
         require(subscriptionRef).state = ProviderState.CANCELED;
+    }
+
+    /** Força o estado do provedor (teste de um estado que o ciclo de vida local não aceita). */
+    public synchronized void forceState(String subscriptionRef, ProviderState state) {
+        require(subscriptionRef).state = state;
     }
 
     /** O provedor deixa de responder: toda chamada falha como 503 {@code BILLING_UNAVAILABLE}. */

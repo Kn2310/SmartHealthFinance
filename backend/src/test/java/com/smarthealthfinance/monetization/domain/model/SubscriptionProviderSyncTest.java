@@ -10,10 +10,15 @@ import com.smarthealthfinance.monetization.domain.valueobject.SubscriptionChange
 import com.smarthealthfinance.monetization.domain.valueobject.SubscriptionId;
 import com.smarthealthfinance.shared.domain.Money;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Currency;
+import java.util.stream.Stream;
 
 import static com.smarthealthfinance.monetization.MonetizationFixtures.T0;
 import static com.smarthealthfinance.monetization.MonetizationFixtures.USER;
@@ -155,6 +160,117 @@ class SubscriptionProviderSyncTest {
 		row.syncWithProvider(terms(SubscriptionStatus.TRIALING, Plan.PLUS, false, null), NOW);
 		assertThat(row.status()).isEqualTo(SubscriptionStatus.TRIALING);
 		assertThat(row.cancelAtPeriodEnd()).isFalse();
+	}
+
+	// --- tabela completa de transições (from, to) vindas do provedor ----------------------------------------------
+
+	private enum Expected { SAME, DIRECT, STEPS, REFUSED, TERMINAL }
+
+	private static Expected expected(SubscriptionStatus from, SubscriptionStatus to) {
+		if (from == SubscriptionStatus.EXPIRED) {
+			return Expected.TERMINAL;
+		}
+		if (from == to || to == SubscriptionStatus.EXPIRED) {
+			return Expected.SAME;
+		}
+		return switch (from) {
+			case TRIALING -> switch (to) {
+				case ACTIVE, CANCELED -> Expected.DIRECT;
+				case PAST_DUE -> Expected.STEPS;
+				default -> Expected.REFUSED;
+			};
+			case ACTIVE -> switch (to) {
+				case PAST_DUE, CANCELED -> Expected.DIRECT;
+				default -> Expected.REFUSED;
+			};
+			case PAST_DUE -> switch (to) {
+				case ACTIVE -> Expected.DIRECT;
+				case CANCELED -> Expected.STEPS;
+				default -> Expected.REFUSED;
+			};
+			case CANCELED -> switch (to) {
+				case ACTIVE, TRIALING -> Expected.DIRECT;
+				case PAST_DUE -> Expected.STEPS;
+				default -> Expected.REFUSED;
+			};
+			case EXPIRED -> Expected.TERMINAL;
+		};
+	}
+
+	private static Subscription inStatus(SubscriptionStatus status) {
+		boolean pastDue = status == SubscriptionStatus.PAST_DUE;
+		boolean expired = status == SubscriptionStatus.EXPIRED;
+		return Subscription.restore(SubscriptionId.generate(T0), WORKSPACE, Plan.PLUS, status,
+				SubscriptionOrigin.PROVIDER, "plans-v1", PLUS, T0, END, pastDue ? NOW.plus(Duration.ofDays(7)) : null,
+				status == SubscriptionStatus.CANCELED, null, expired ? NOW : null, USER, T0, T0, 0,
+				BillingProviderCode.SIMULATED, "sub_x", "cus_x");
+	}
+
+	@ParameterizedTest(name = "{0} -> {1}")
+	@MethodSource("everyPair")
+	void everyStatusPairFromTheProviderIsDirectDecomposedRefusedOrTerminal(SubscriptionStatus from, SubscriptionStatus to) {
+		Subscription row = inStatus(from);
+		ProviderTerms target = terms(to, Plan.PLUS, to == SubscriptionStatus.CANCELED, null);
+
+		switch (expected(from, to)) {
+			case SAME, DIRECT -> {
+				assertThat(row.stepsTo(to)).isEmpty();
+				row.syncWithProvider(target, NOW);
+				assertThat(row.status()).isEqualTo(to);
+			}
+			case STEPS -> {
+				assertThat(row.stepsTo(to)).containsExactly(SubscriptionStatus.ACTIVE);
+				assertThatThrownBy(() -> row.syncWithProvider(target, NOW))
+						.isInstanceOf(InvalidSubscriptionTransitionException.class);
+				assertThat(row.status()).isEqualTo(from);
+				row.syncWithProvider(terms(SubscriptionStatus.ACTIVE, Plan.PLUS, false, null), NOW);
+				row.syncWithProvider(target, NOW);
+				assertThat(row.status()).isEqualTo(to);
+			}
+			case REFUSED -> {
+				assertThat(row.stepsTo(to)).isEmpty();
+				assertThatThrownBy(() -> row.syncWithProvider(target, NOW))
+						.isInstanceOf(InvalidSubscriptionTransitionException.class);
+				assertThat(row.status()).isEqualTo(from);
+			}
+			case TERMINAL -> {
+				assertThat(row.syncWithProvider(target, NOW).changed()).isFalse();
+				assertThat(row.status()).isEqualTo(SubscriptionStatus.EXPIRED);
+			}
+		}
+	}
+
+	static Stream<Arguments> everyPair() {
+		return Arrays.stream(SubscriptionStatus.values()).flatMap(from -> Arrays.stream(SubscriptionStatus.values())
+				.map(to -> Arguments.of(from, to)));
+	}
+
+	@Test
+	void anOlderSnapshotNeverRegressesARenewedCycle() {
+		Subscription row = started(SubscriptionStatus.ACTIVE, Plan.PRO);
+		Instant renewedEnd = END.plus(Duration.ofDays(30));
+		row.syncWithProvider(new ProviderTerms(SubscriptionStatus.ACTIVE, Plan.PRO, END, renewedEnd, false, null, PRO),
+				NOW);
+
+		// O fetch do job foi feito antes da renovação e só é aplicado agora: ciclo e estado antigos.
+		SubscriptionChange stale = row.syncWithProvider(
+				new ProviderTerms(SubscriptionStatus.PAST_DUE, Plan.PLUS, T0, END, false, null, PLUS), NOW.plusSeconds(5));
+
+		assertThat(stale.changed()).isFalse();
+		assertThat(row.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+		assertThat(row.plan()).isEqualTo(Plan.PRO);
+		assertThat(row.currentPeriodEnd()).isEqualTo(renewedEnd);
+	}
+
+	@Test
+	void legitimateChangesInTheSameCycleAreStillApplied() {
+		Subscription row = started(SubscriptionStatus.TRIALING, Plan.PRO);
+
+		// Troca de plano no trial, cancelamento e retomada mantêm o fim do ciclo: valem.
+		row.syncWithProvider(terms(SubscriptionStatus.TRIALING, Plan.PLUS, false, null), NOW);
+		assertThat(row.plan()).isEqualTo(Plan.PLUS);
+		row.syncWithProvider(terms(SubscriptionStatus.CANCELED, Plan.PLUS, true, null), NOW);
+		assertThat(row.status()).isEqualTo(SubscriptionStatus.CANCELED);
 	}
 
 	@Test

@@ -4,6 +4,8 @@ import com.smarthealthfinance.monetization.domain.enums.BillingProviderCode;
 import com.smarthealthfinance.monetization.domain.enums.WebhookEventStatus;
 import com.smarthealthfinance.monetization.domain.model.BillingWebhookEvent;
 import com.smarthealthfinance.monetization.domain.repository.BillingWebhookEvents;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,6 +17,8 @@ import java.util.UUID;
 /** Webhooks gravados sem payload (ADR-0047 §6.3), em SQL puro: o lock e o ON CONFLICT são o ponto. */
 @Repository
 public class JdbcBillingWebhookEvents implements BillingWebhookEvents {
+
+    private static final Logger log = LoggerFactory.getLogger(JdbcBillingWebhookEvents.class);
 
     private final JdbcTemplate jdbc;
 
@@ -56,12 +60,17 @@ public class JdbcBillingWebhookEvents implements BillingWebhookEvents {
 
     @Override
     public void save(BillingWebhookEvent event) {
-        jdbc.update("""
+        // Só atualiza um evento ainda PENDING: quem terminou depois de a reserva vencer (e de outro já ter concluído o
+        // evento) nunca sobrescreve um PROCESSED, IGNORED ou FAILED.
+        int updated = jdbc.update("""
                 update billing_webhook_events
                 set status = ?, attempts = ?, next_attempt_at = ?, last_error_code = ?, processed_at = ?
-                where id = ?
+                where id = ? and status = 'PENDING'
                 """, event.status().name(), event.attempts(), Timestamp.from(event.nextAttemptAt()),
                 event.lastErrorCode(), timestamp(event.processedAt()), event.id());
+        if (updated == 0) {
+            log.debug("Billing webhook save skipped: the event is no longer pending id={}", event.id());
+        }
     }
 
     @Override

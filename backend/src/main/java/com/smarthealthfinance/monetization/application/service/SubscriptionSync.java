@@ -10,6 +10,7 @@ import com.smarthealthfinance.monetization.domain.enums.Plan;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionCause;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionOrigin;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
+import com.smarthealthfinance.monetization.domain.exception.InvalidSubscriptionTransitionException;
 import com.smarthealthfinance.monetization.domain.model.PlanCatalog;
 import com.smarthealthfinance.monetization.domain.model.Subscription;
 import com.smarthealthfinance.monetization.domain.model.SubscriptionAuditEntry;
@@ -185,7 +186,16 @@ public class SubscriptionSync {
                               String providerEventId, UserId actor) {
         Instant now = clock.instant();
         Plan effectiveBefore = SubscriptionViews.effectivePlan(row, now);
-        SubscriptionChange change = row.syncWithProvider(terms, now);
+        SubscriptionChange change;
+        try {
+            change = row.syncWithProvider(terms, now);
+        } catch (InvalidSubscriptionTransitionException e) {
+            // O provedor mandou uma transição que o ciclo de vida não tem (ex.: voltar a TRIALING): repetir não resolve.
+            throw new BillingSyncException("INVALID_TRANSITION");
+        } catch (IllegalArgumentException e) {
+            // Período ou plano que o domínio recusa: o snapshot é que está errado, e repetir dá o mesmo.
+            throw new BillingSyncException("INVALID_SNAPSHOT");
+        }
         if (!change.changed()) {
             return new Applied(row, false);
         }

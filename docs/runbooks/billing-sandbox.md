@@ -248,3 +248,12 @@ select event_type, status, attempts, last_error_code, received_at from billing_w
    segredo do webhook, pare e rode de novo o `stripe listen` e atualize `STRIPE_WEBHOOK_SECRET`.
 4. Me mande, **sem chaves**: o resultado de cada cenário (passou/falhou e o código observado), o mínimo do `trial_end` e
    qualquer permissão da chave restrita que tenha faltado. A produção fica para o M14.
+
+## 11. Notas de operação
+
+- **Cliente órfão.** O cliente da Stripe é criado com a chave de idempotência `shf:customer:<workspaceId>`. Se a gravação local
+  falhar depois da criação, repetir o checkout recebe o mesmo cliente de volta, e não cria outro. A Stripe só guarda
+  as chaves por um tempo limitado (cerca de 24 h, **a confirmar**: o SDK não documenta o prazo). Passado esse prazo, uma repetição cria
+  outro cliente, e o antigo fica sem uso no painel (pode ser apagado à mão).
+- **Webhook que mata o processo.** Cada reserva do evento conta como uma tentativa. Depois de 10 reservas sem conclusão o
+  evento vira `FAILED` com `LEASE_EXPIRED`.

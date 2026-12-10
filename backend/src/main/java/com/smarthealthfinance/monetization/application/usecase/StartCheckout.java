@@ -79,7 +79,7 @@ public class StartCheckout {
 
         String customerRef = customers.find(member.workspaceId(), provider.code()).orElse(null);
         if (customerRef == null) {
-            String created = provider.createCustomer(member.workspaceId(), access.currentUserEmail(), providerKey);
+            String created = provider.createCustomer(member.workspaceId(), access.currentUserEmail());
             // Dois checkouts simultâneos criam dois clientes; a sessão usa o que ficou valendo na tabela.
             customerRef = customers.addIfAbsent(member.workspaceId(), provider.code(), created, now);
         }

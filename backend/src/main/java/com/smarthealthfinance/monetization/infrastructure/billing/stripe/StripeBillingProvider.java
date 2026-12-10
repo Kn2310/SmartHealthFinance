@@ -51,6 +51,8 @@ import java.util.UUID;
 public class StripeBillingProvider implements BillingProvider {
 
     private static final Logger log = LoggerFactory.getLogger(StripeBillingProvider.class);
+    /** Chave de idempotência da criação do cliente: uma por Workspace, igual em qualquer repetição. */
+    static final String CUSTOMER_KEY_PREFIX = "shf:customer:";
     private static final Currency BRL = Currency.getInstance("BRL");
     /** Entre uma verificação de Prices que falhou e a próxima, para não martelar a Stripe a cada pedido. */
     private static final Duration PRICE_RECHECK = Duration.ofSeconds(30);
@@ -100,14 +102,14 @@ public class StripeBillingProvider implements BillingProvider {
     // --- porta ---------------------------------------------------------------------------------------------------
 
     @Override
-    public String createCustomer(WorkspaceId workspaceId, String payerEmail, String idempotencyKey) {
+    public String createCustomer(WorkspaceId workspaceId, String payerEmail) {
         CustomerCreateParams.Builder customer = CustomerCreateParams.builder()
                 .putMetadata("workspaceId", workspaceId.value().toString());
         if (payerEmail != null) {
             customer.setEmail(payerEmail);
         }
         Customer created = call("createCustomer", false, () -> client.v1().customers().create(customer.build(),
-                options(idempotencyKey == null ? null : idempotencyKey + ":customer")));
+                options(CUSTOMER_KEY_PREFIX + workspaceId.value())));
         return created.getId();
     }
 

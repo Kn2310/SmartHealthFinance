@@ -123,14 +123,15 @@ class StripeBillingProviderTest {
 	void theCustomerIsCreatedWithOnlyTheWorkspaceIdAndTheEmail() {
 		stripe.on("POST", "/v1/customers", 200, "{\"id\":\"cus_1\",\"object\":\"customer\"}");
 
-		String customerId = provider.createCustomer(WORKSPACE, "ana@example.com", "shf:checkout:key-1");
+		String customerId = provider.createCustomer(WORKSPACE, "ana@example.com");
 
 		assertThat(customerId).isEqualTo("cus_1");
 		FakeStripe.Call customer = stripe.only("POST", "/v1/customers");
 		assertThat(customer.form()).containsOnlyKeys("email", "metadata[workspaceId]")
 				.containsEntry("email", "ana@example.com")
 				.containsEntry("metadata[workspaceId]", WORKSPACE.value().toString());
-		assertThat(customer.idempotencyKey()).isEqualTo("shf:checkout:key-1:customer");
+		assertThat(customer.idempotencyKey()).as("determinística por Workspace: uma repetição não deixa cliente órfão")
+				.isEqualTo("shf:customer:" + WORKSPACE.value());
 	}
 
 	@Test

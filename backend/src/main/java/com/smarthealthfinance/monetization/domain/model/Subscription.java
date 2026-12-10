@@ -341,6 +341,11 @@ public class Subscription {
         if (!terms.periodEnd().isAfter(terms.periodStart())) {
             throw new IllegalArgumentException("period must end after it starts");
         }
+        if (terms.periodEnd().isBefore(currentPeriodEnd)) {
+            // Snapshot velho (um fetch feito antes de uma renovação já aplicada): o ciclo nunca regride. Trocas de plano,
+            // cancelamentos e retomadas mantêm o fim do ciclo, e renovações o avançam: nenhum caso legítimo cai aqui.
+            return SubscriptionChange.unchanged(beforeStatus, beforePlan, beforePending);
+        }
         if (terms.plan() == Plan.FREE
                 || (terms.pendingPlan() != null && (terms.plan() != Plan.PRO || terms.pendingPlan() != Plan.PLUS))) {
             throw new IllegalArgumentException("invalid plan or scheduled downgrade from the provider");
@@ -379,11 +384,13 @@ public class Subscription {
 
     /**
      * Os estados intermediários até {@code target} quando o provedor saltou um passo do ciclo de vida: de TRIALING para
-     * PAST_DUE e de PAST_DUE para CANCELED, o que de fato aconteceu passa por ACTIVE. Vazio nos demais casos.
+     * PAST_DUE, de PAST_DUE para CANCELED e de CANCELED para PAST_DUE (o provedor retomou e a cobrança falhou), o que de
+     * fato aconteceu passa por ACTIVE. Vazio nos demais casos.
      */
     public List<SubscriptionStatus> stepsTo(SubscriptionStatus target) {
         boolean jump = (status == SubscriptionStatus.TRIALING && target == SubscriptionStatus.PAST_DUE)
-                || (status == SubscriptionStatus.PAST_DUE && target == SubscriptionStatus.CANCELED);
+                || (status == SubscriptionStatus.PAST_DUE && target == SubscriptionStatus.CANCELED)
+                || (status == SubscriptionStatus.CANCELED && target == SubscriptionStatus.PAST_DUE);
         return jump ? List.of(SubscriptionStatus.ACTIVE) : List.of();
     }
 

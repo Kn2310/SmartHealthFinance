@@ -7,7 +7,6 @@ import com.smarthealthfinance.monetization.application.port.BillingProvider;
 import com.smarthealthfinance.monetization.application.port.BillingProvider.ProviderSubscription;
 import com.smarthealthfinance.monetization.application.port.BillingSettings;
 import com.smarthealthfinance.monetization.application.service.SubscriptionSync;
-import com.smarthealthfinance.monetization.domain.enums.SubscriptionCause;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
 import com.smarthealthfinance.monetization.domain.model.Subscription;
 import com.smarthealthfinance.monetization.domain.repository.SubscriptionRepository;
@@ -26,7 +25,7 @@ import java.util.List;
  * expirada não é devolvida pela varredura, e a linha travada barra duas instâncias.
  *
  * <p>Uma assinatura do provedor vencida não expira às cegas (adendo ao ADR-0047): antes, o job consulta o provedor e
- * aplica o que ele diz (causa {@code RECONCILED}); se o provedor diz que ela segue viva e o prazo local já não vale,
+ * aplica o que ele diz (causa deduzida do antes e do depois); se o provedor diz que ela segue viva e o prazo local já não vale,
  * ou o fim do período passou, expira como antes. Com o provedor fora, a linha só expira depois de
  * {@code shf.billing.expiry-grace-margin} (24 h) além do prazo. Trial sem provedor e suporte expiram como sempre. O
  * atraso do job não concede nada a mais, porque os entitlements já são resolvidos pelas datas.
@@ -63,13 +62,15 @@ public class ExpireSubscriptions {
         int expired = 0;
         for (Subscription row : due) {
             try {
-                Decision decision = decide(row, now);
-                if (decision == Decision.ALREADY_ENDED
-                        || (decision == Decision.EXPIRE && sync.expireIfDue(row.workspaceId(), row.id()))) {
+                if (decide(row, now) == Decision.EXPIRE && sync.expireIfDue(row.workspaceId(), row.id())) {
                     expired++;
                 }
             } catch (BillingSyncException e) {
                 log.warn("Expiry skipped subscriptionId={} code={}", row.id(), e.code());
+            } catch (RuntimeException e) {
+                // Uma linha com erro não derruba o lote: só a classe e o id, nunca a mensagem; as demais seguem.
+                meters.counter("shf.subscriptions.expiry.failures").increment();
+                log.warn("Expiry failed subscriptionId={} error={}", row.id(), e.getClass().getSimpleName());
             }
         }
         if (expired > 0) {
@@ -98,13 +99,14 @@ public class ExpireSubscriptions {
         } catch (ProviderObjectNotFoundException e) {
             return Decision.EXPIRE;
         }
-        // O provedor pode já ter encerrado (a própria aplicação expira) ou renovado (o prazo deixa de estar vencido).
-        boolean ended = sync.apply(snapshot, SubscriptionCause.RECONCILED, null, null, null)
+        // O provedor pode já ter encerrado (a aplicação expira a linha, e não é o job quem a expirou) ou renovado (o
+        // prazo deixa de estar vencido). A causa é a deduzida do antes e do depois, como em qualquer webhook.
+        boolean ended = sync.apply(snapshot, null, null, null, null)
                 .map(applied -> applied.subscription().status() == SubscriptionStatus.EXPIRED).orElse(false);
         return ended ? Decision.ALREADY_ENDED : Decision.EXPIRE;
     }
 
-    /** O que fazer com uma linha vencida: esperar o provedor, expirar agora, ou já foi encerrada pelo provedor. */
+    /** O que fazer com uma linha vencida: esperar o provedor, expirar agora, ou já encerrada pelo provedor (não conta). */
     private enum Decision {
         WAIT,
         EXPIRE,

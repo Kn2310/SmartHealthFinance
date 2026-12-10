@@ -60,7 +60,8 @@ public class ProcessBillingWebhooks {
     /** @return quantos eventos foram tratados (qualquer resultado) */
     public int execute() {
         Instant now = clock.instant();
-        List<BillingWebhookEvent> due = queue.claim(provider.code(), now, BATCH_LIMIT, LEASE);
+        List<BillingWebhookEvent> due = queue.claim(provider.code(), now, BATCH_LIMIT, LEASE,
+                settings.webhookMaxAttempts());
         for (BillingWebhookEvent event : due) {
             handle(event, now);
             events.save(event);
