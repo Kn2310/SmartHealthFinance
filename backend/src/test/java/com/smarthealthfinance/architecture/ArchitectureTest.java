@@ -574,6 +574,29 @@ class ArchitectureTest {
 		.because("o núcleo financeiro nunca consulta a monetização: sem plano, ele funciona igual (ADR-0045 §8, "
 				+ "ADR-0046 §10)");
 
+	// Billing (ADR-0047 §1): o SDK da Stripe fica num só pacote; o resto do módulo fala com a porta BillingProvider.
+
+	@ArchTest
+	static final ArchRule stripeSdkOnlyInTheStripeAdapter = noClasses().that()
+		.resideOutsideOfPackage("com.smarthealthfinance.monetization.infrastructure.billing.stripe..")
+		.should()
+		.dependOnClassesThat()
+		.resideInAPackage("com.stripe..")
+		.allowEmptyShould(true)
+		.because("só o adapter monetization.infrastructure.billing.stripe conhece a Stripe; domínio, aplicação, "
+				+ "apresentação e o adapter simulado usam só os tipos neutros da porta BillingProvider (ADR-0047 §1)");
+
+	@ArchTest
+	static final ArchRule billingAdaptersAreOnlyWiredByConfiguration = noClasses().that()
+		.resideOutsideOfPackages("com.smarthealthfinance.monetization.infrastructure.billing..",
+				"com.smarthealthfinance.monetization.infrastructure.config..")
+		.should()
+		.dependOnClassesThat()
+		.resideInAnyPackage("com.smarthealthfinance.monetization.infrastructure.billing.stripe..",
+				"com.smarthealthfinance.monetization.infrastructure.billing.simulated..")
+		.allowEmptyShould(true)
+		.because("os casos de uso dependem da porta; quem escolhe o adapter é a configuração (ADR-0047 §2)");
+
 	// Goals (ADR-0034 §8, ADR-0035) fica a jusante: lê saldos e movimentos pelas portas do Overview e pelo domínio de
 	// Accounts e Transactions, e lança o aporte só pelo caso de uso CreateTransaction. Ninguém depende de Goals.
 

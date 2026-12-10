@@ -1276,6 +1276,11 @@ export interface components {
       catalogVersion: string
       provisional: boolean
     }
+    /** Sessão de checkout hospedado: redirecione a pessoa para `url`; nada de pagamento passa pelo app (ADR-0047 §5.1). */
+    CheckoutSession: { url: string; expiresAt: string }
+    /** Página hospedada para trocar o cartão (ADR-0047 §5.6). */
+    PaymentMethodSession: { url: string }
+    PlanChoiceRequest: { plan: 'PLUS' | 'PRO' }
     PlanDescription: {
       plan: 'FREE' | 'PLUS' | 'PRO'
       price: MoneyDto
@@ -2240,6 +2245,83 @@ export interface paths {
         401: { content: { 'application/json': components['schemas']['ApiError'] } }
         404: { content: { 'application/json': components['schemas']['ApiError'] } }
         409: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/billing/checkout': {
+    post: {
+      parameters: { header?: { 'Idempotency-Key'?: string }; path: { workspaceId: string } }
+      requestBody: { content: { 'application/json': components['schemas']['PlanChoiceRequest'] } }
+      responses: {
+        201: { content: { 'application/json': components['schemas']['CheckoutSession'] } }
+        400: { content: { 'application/json': components['schemas']['ApiError'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/billing/checkout/{sessionId}/confirm': {
+    post: {
+      parameters: { path: { workspaceId: string; sessionId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        202: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/billing/payment-method': {
+    post: {
+      parameters: { path: { workspaceId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['PaymentMethodSession'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/subscription/plan': {
+    post: {
+      parameters: { header?: { 'Idempotency-Key'?: string }; path: { workspaceId: string } }
+      requestBody: { content: { 'application/json': components['schemas']['PlanChoiceRequest'] } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        400: { content: { 'application/json': components['schemas']['ApiError'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/subscription/cancel': {
+    post: {
+      parameters: { header?: { 'Idempotency-Key'?: string }; path: { workspaceId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
+      }
+    }
+  }
+  '/api/v1/workspaces/{workspaceId}/subscription/resume': {
+    post: {
+      parameters: { header?: { 'Idempotency-Key'?: string }; path: { workspaceId: string } }
+      responses: {
+        200: { content: { 'application/json': components['schemas']['SubscriptionView'] } }
+        401: { content: { 'application/json': components['schemas']['ApiError'] } }
+        404: { content: { 'application/json': components['schemas']['ApiError'] } }
+        409: { content: { 'application/json': components['schemas']['ApiError'] } }
+        503: { content: { 'application/json': components['schemas']['ApiError'] } }
       }
     }
   }

@@ -2,6 +2,7 @@ package com.smarthealthfinance.monetization.application.service;
 
 import com.smarthealthfinance.identity.domain.valueobject.WorkspaceId;
 import com.smarthealthfinance.monetization.application.exception.CatalogVersionMismatchException;
+import com.smarthealthfinance.monetization.domain.enums.BillingProviderCode;
 import com.smarthealthfinance.monetization.domain.enums.Plan;
 import com.smarthealthfinance.monetization.domain.enums.SubscriptionStatus;
 import com.smarthealthfinance.monetization.domain.model.PlanCatalog;
@@ -35,6 +36,21 @@ class SubscriptionEntitlementsTest {
 		@Override
 		public Optional<Subscription> findCurrent(WorkspaceId workspaceId) {
 			return workspaceId.equals(WORKSPACE) ? Optional.ofNullable(stored) : Optional.empty();
+		}
+
+		@Override
+		public Optional<Subscription> findCurrentForUpdate(WorkspaceId workspaceId) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public Optional<Subscription> findByProviderRefForUpdate(String providerSubscriptionId) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public List<Subscription> findReconcilable(BillingProviderCode provider, UUID afterId, int limit) {
+			throw new UnsupportedOperationException();
 		}
 
 		@Override

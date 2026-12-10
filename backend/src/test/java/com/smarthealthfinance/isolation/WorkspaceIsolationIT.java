@@ -311,6 +311,21 @@ class WorkspaceIsolationIT extends IntegrationTest {
 
             op("subscription: consultar", HttpMethod.GET, SUBSCRIPTION, f -> new Object[0], NONE),
             op("subscription: iniciar trial", HttpMethod.POST, SUBSCRIPTION + "/trial", f -> new Object[0], NONE),
+            // ADR-0047 §5: as ações de cobrança de um Workspace alheio respondem como Workspace inexistente.
+            op("billing: iniciar checkout", HttpMethod.POST, WORKSPACE_SCOPE + "/billing/checkout", f -> new Object[0],
+                    json(f -> """
+                            {"plan": "PLUS"}
+                            """)),
+            op("billing: confirmar checkout", HttpMethod.POST, WORKSPACE_SCOPE + "/billing/checkout/{sessionId}/confirm",
+                    f -> ids("cs_sim_alheia"), NONE),
+            op("billing: trocar o cartão", HttpMethod.POST, WORKSPACE_SCOPE + "/billing/payment-method",
+                    f -> new Object[0], NONE),
+            op("subscription: trocar de plano", HttpMethod.POST, SUBSCRIPTION + "/plan", f -> new Object[0],
+                    json(f -> """
+                            {"plan": "PRO"}
+                            """)),
+            op("subscription: cancelar", HttpMethod.POST, SUBSCRIPTION + "/cancel", f -> new Object[0], NONE),
+            op("subscription: retomar", HttpMethod.POST, SUBSCRIPTION + "/resume", f -> new Object[0], NONE),
 
             op("copilot: perguntar", HttpMethod.POST, COPILOT_QUESTIONS, f -> new Object[0],
                     idempotent(json(f -> COPILOT_QUESTION_JSON))),
@@ -890,7 +905,7 @@ class WorkspaceIsolationIT extends IntegrationTest {
                         "outbox_events", "processed_events", "health_workspaces", "health_snapshots", "forecast_workspaces",
                         "forecast_snapshots", "forecast_recurring_series", "forecast_month_outcomes",
                         "insights_workspaces", "insights", "credit_cards", "card_invoices", "card_installments",
-                        "goals", "consents", "consent_audit", "subscriptions", "subscription_audit", "ai_usage", "copilot_conversations", "copilot_messages",
+                        "goals", "consents", "consent_audit", "subscriptions", "subscription_audit", "billing_customers", "billing_webhook_events", "ai_usage", "copilot_conversations", "copilot_messages",
                         "copilot_feedback")
                 .map(table -> table + "=" + jdbc.queryForObject(
                         "select coalesce(string_agg(t::text, '|' order by t::text), '') from " + table + " t",

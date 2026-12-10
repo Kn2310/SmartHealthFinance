@@ -88,7 +88,15 @@ public enum ErrorCode {
 	/** O plano não inclui o recurso; details trazem entitlement e requiredPlan (ADR-0045 §10, ADR-0046 §8, §9). */
 	ENTITLEMENT_REQUIRED(HttpStatus.FORBIDDEN, "O plano atual não inclui este recurso."),
 	/** Trial já usado ou assinatura vigente (ADR-0046 §5). */
-	TRIAL_NOT_AVAILABLE(HttpStatus.CONFLICT, "O período de teste não está disponível para este Workspace.");
+	TRIAL_NOT_AVAILABLE(HttpStatus.CONFLICT, "O período de teste não está disponível para este Workspace."),
+	/** O provedor de cobrança não respondeu ou está fora de operação; nada mudou localmente (ADR-0047 §2, §9). */
+	BILLING_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "O serviço de cobrança está indisponível no momento."),
+	/** Já há uma assinatura paga vigente: trocar de plano, não assinar de novo (ADR-0047 §5.1). */
+	SUBSCRIPTION_ACTIVE(HttpStatus.CONFLICT, "O Workspace já tem uma assinatura vigente."),
+	/** A ação exige uma assinatura paga em estado compatível (ADR-0047 §5.4, §5.5). */
+	SUBSCRIPTION_NOT_ACTIVE(HttpStatus.CONFLICT, "O Workspace não tem uma assinatura paga ativa para esta ação."),
+	/** Sessão de checkout inexistente ou de outro Workspace: indistinguíveis de propósito (ADR-0047 §5.3). */
+	CHECKOUT_NOT_FOUND(HttpStatus.NOT_FOUND, "Sessão de checkout não encontrada.");
 
 	private final HttpStatus status;
 	private final String defaultMessage;

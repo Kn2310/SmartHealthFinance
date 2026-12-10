@@ -71,6 +71,10 @@ rede interna (sem portas no host):
      token endpoint do admin de bootstrap para a internet, além de `/admin`, `/metrics`, `/health` e a porta de
      gerenciamento.
    - Cabeçalhos `X-Forwarded-*` definidos pelo Caddy, nunca repassados do cliente.
+   - **Adendo (2026-12-10, ADR-0047 §10, aprovado pelo usuário):** a única exceção à API privada é
+     `POST /webhooks/billing/stripe`. O Caddy encaminha só esse método e esse caminho para `api:8080`, com limite de
+     corpo de 64 KiB. Todo o resto da API continua sem publicação. A requisição só é aceita com a assinatura HMAC da
+     Stripe. A mudança do Caddyfile e as variáveis entram na Parte E do M12.
 5. **Tráfego para o IdP dentro do host.** O container do Caddy recebe o alias de rede `auth.staging.<domínio>`.
    API e BFF resolvem o hostname público para o Caddy, com o certificado válido e o mesmo issuer, sem sair do host
    e sem mudança de código (responde à pendência do ADR-0043 §5).

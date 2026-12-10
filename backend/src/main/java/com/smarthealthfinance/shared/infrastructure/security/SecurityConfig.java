@@ -47,6 +47,10 @@ class SecurityConfig {
 				if (properties.publicApiDocs()) {
 					auth.requestMatchers(API_DOCS).permitAll();
 				}
+				// Webhook do provedor de billing (ADR-0047 §6.1): só este método e este caminho dispensam o login; a
+				// autorização é a assinatura HMAC do corpo, verificada no caso de uso. Todo o resto de /webhooks/** cai
+				// no denyAll abaixo.
+				auth.requestMatchers(HttpMethod.POST, "/webhooks/billing/stripe").permitAll();
 				auth.requestMatchers("/api/v1/**").authenticated();
 				auth.anyRequest().denyAll();
 			})
